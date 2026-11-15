@@ -5,6 +5,8 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: misa-ai
+    init: true
+    stop_grace_period: 60s
     network_mode: host
     user: ${HOST_UID:-1000}:${HOST_GID:-1000}
     group_add:

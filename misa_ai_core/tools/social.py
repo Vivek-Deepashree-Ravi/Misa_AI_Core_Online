@@ -1,3 +1,5 @@
+"""Retrieve Zernio social analytics and answer supported account-performance questions."""
+
 import json
 import sys
 import urllib.parse
@@ -5,27 +7,30 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from misa_ai_core.settings import get_secret
-
+from misa_ai_core.config.settings import get_secret
 
 BASE_URL = "https://zernio.com/api/v1"
 
 
 def _base_dir():
+    """Return the package directory or the packaged executable directory."""
     if getattr(sys, "frozen", False):
         return Path(sys.executable).parent
-    return Path(__file__).resolve().parent.parent
+    return Path(__file__).resolve().parents[2]
 
 
 def _load_key():
+    """Read the Zernio API key from application settings."""
     return get_secret("ZERNIO_API_KEY")
 
 
 def _load_gemini_key():
+    """Read the Gemini key used to interpret analytics questions."""
     return get_secret("GEMINI_API_KEY")
 
 
 def _request(path, params=None):
+    """Send an authenticated Zernio GET request and decode its JSON response."""
     key = _load_key()
     if not key:
         raise RuntimeError("Zernio API key is not configured.")
@@ -45,12 +50,14 @@ def _request(path, params=None):
 
 
 def _date_range(days):
+    """Build an inclusive UTC date range covering at least one previous day."""
     end = datetime.now(timezone.utc).date()
     start = end - timedelta(days=max(int(days or 90), 1))
     return start.isoformat(), end.isoformat()
 
 
 def _normalize_platform(platform):
+    """Resolve social platform aliases, defaulting to Instagram."""
     value = str(platform or "instagram").strip().lower()
     aliases = {
         "ig": "instagram",
@@ -66,6 +73,7 @@ def _normalize_platform(platform):
 
 
 def _platforms(platform):
+    """Expand a platform selection into one or both supported networks."""
     normalized = _normalize_platform(platform)
     if normalized == "both":
         return ["instagram", "tiktok"]
@@ -73,6 +81,7 @@ def _platforms(platform):
 
 
 def _analytics(days=90, platform="instagram"):
+    """Fetch Zernio analytics for the selected platform and date range."""
     from_date, to_date = _date_range(days)
     return _request(
         "/analytics",
@@ -85,29 +94,38 @@ def _analytics(days=90, platform="instagram"):
 
 
 def _post_metric(post, name, default=0):
+    """Read a post metric, replacing missing or falsey values with a default."""
     analytics = post.get("analytics") or {}
     return analytics.get(name, default) or default
 
 
 def _profile_visible_posts(posts, platform_name="instagram"):
+    """Deduplicate posts by content or identifier, retaining the most-viewed entry."""
     grouped = {}
     for post in posts:
         content_key = " ".join((post.get("content") or "").lower().split())
         if not content_key:
             platform = next(
-                (p for p in post.get("platforms", []) if p.get("platform") == platform_name),
+                (
+                    p
+                    for p in post.get("platforms", [])
+                    if p.get("platform") == platform_name
+                ),
                 {},
             )
             content_key = platform.get("platformPostUrl") or post.get("_id")
 
         current = grouped.get(content_key)
-        if current is None or _post_metric(post, "views") > _post_metric(current, "views"):
+        if current is None or _post_metric(post, "views") > _post_metric(
+            current, "views"
+        ):
             grouped[content_key] = post
 
     return list(grouped.values())
 
 
 def _format_post(post, platform="instagram", include_label=False):
+    """Format a short performance summary for one social post."""
     analytics = post.get("analytics") or {}
     views = analytics.get("views", 0) or 0
     likes = analytics.get("likes", 0) or 0
@@ -119,17 +137,20 @@ def _format_post(post, platform="instagram", include_label=False):
     lines = []
     if include_label:
         lines.append("Instagram" if platform == "instagram" else "TikTok")
-    lines.extend([
-        f"{hype}\n"
-        f"Views: {views}\n"
-        f"Likes: {likes}\n"
-        f"Comments: {comments}\n"
-        f"Shares: {shares}"
-    ])
+    lines.extend(
+        [
+            f"{hype}\n"
+            f"Views: {views}\n"
+            f"Likes: {likes}\n"
+            f"Comments: {comments}\n"
+            f"Shares: {shares}"
+        ]
+    )
     return "\n".join(lines)
 
 
 def _format_post_brief(post, platform="instagram", index=None):
+    """Format dated post metrics with an optional content excerpt and URL."""
     analytics = post.get("analytics") or {}
     platform_item = next(
         (p for p in post.get("platforms", []) if p.get("platform") == platform),
@@ -158,13 +179,15 @@ def _format_post_brief(post, platform="instagram", index=None):
 
 
 def _recent_posts(platform="instagram", username=None, days=180, count=2):
+    """Filter, sort, and summarize the requested number of recent posts."""
     data = _analytics(days, platform=platform)
     posts = data.get("posts") or []
     normalized_platform = _normalize_platform(platform)
     if username:
         username = str(username).strip().lstrip("@").lower()
         posts = [
-            post for post in posts
+            post
+            for post in posts
             if any(
                 str(item.get("accountUsername", "")).lower() == username
                 for item in post.get("platforms", [])
@@ -176,23 +199,29 @@ def _recent_posts(platform="instagram", username=None, days=180, count=2):
         posts,
         key=lambda p: p.get("publishedAt") or p.get("scheduledFor") or "",
         reverse=True,
-    )[:max(1, int(count or 2))]
+    )[: max(1, int(count or 2))]
     label = "Instagram" if normalized_platform == "instagram" else "TikTok"
     if not posts:
-        return f"Zernio did not return any {label} posts for that account and date range."
+        return (
+            f"Zernio did not return any {label} posts for that account and date range."
+        )
     lines = [f"{label} performance for the last {len(posts)} post(s):"]
     for idx, post in enumerate(posts, start=1):
-        lines.append("- " + _format_post_brief(post, platform=normalized_platform, index=idx))
+        lines.append(
+            "- " + _format_post_brief(post, platform=normalized_platform, index=idx)
+        )
     return "\n".join(lines)
 
 
 def _latest_post_for_platform(platform, username=None, days=180, include_label=False):
+    """Find and summarize the latest matching post on one platform."""
     data = _analytics(days, platform=platform)
     posts = data.get("posts") or []
     if username:
         username = str(username).strip().lstrip("@").lower()
         posts = [
-            post for post in posts
+            post
+            for post in posts
             if any(
                 str(platform.get("accountUsername", "")).lower() == username
                 for platform in post.get("platforms", [])
@@ -207,11 +236,14 @@ def _latest_post_for_platform(platform, username=None, days=180, include_label=F
     )
     if not posts:
         label = "Instagram" if platform == "instagram" else "TikTok"
-        return f"Zernio did not return any {label} posts for that account and date range."
+        return (
+            f"Zernio did not return any {label} posts for that account and date range."
+        )
     return _format_post(posts[0], platform=platform, include_label=include_label)
 
 
 def _latest_post(username=None, days=180, platform="instagram"):
+    """Combine latest-post summaries for the selected social platforms."""
     selected = _platforms(platform)
     return "\n\n".join(
         _latest_post_for_platform(
@@ -225,10 +257,12 @@ def _latest_post(username=None, days=180, platform="instagram"):
 
 
 def _accounts(platform="both"):
+    """List connected accounts and their available follower and sync metadata."""
     data = _request("/accounts")
     selected = set(_platforms(platform))
     accounts = [
-        account for account in data.get("accounts", [])
+        account
+        for account in data.get("accounts", [])
         if account.get("platform") in selected
     ]
     if not accounts:
@@ -241,15 +275,19 @@ def _accounts(platform="both"):
         followers = account.get("followersCount", 0)
         synced = account.get("analyticsLastSyncedAt") or "not synced yet"
         label = str(account.get("platform") or "social").title()
-        lines.append(f"- {label} @{username}: {display}, {followers} followers, analytics synced {synced}")
+        lines.append(
+            f"- {label} @{username}: {display}, {followers} followers, analytics synced {synced}"
+        )
     return "\n".join(lines)
 
 
 def _followers(platform="instagram"):
+    """Persist monthly follower snapshots and report change from the first snapshot."""
     data = _request("/accounts")
     selected = set(_platforms(platform))
     accounts = [
-        account for account in data.get("accounts", [])
+        account
+        for account in data.get("accounts", [])
         if account.get("platform") in selected
     ]
     if not accounts:
@@ -286,6 +324,7 @@ def _followers(platform="instagram"):
 
 
 def _summary(days=30, platform="instagram"):
+    """Summarize overview metrics and leading posts for a selected date range."""
     data = _analytics(days, platform=platform)
     overview = data.get("overview") or {}
     posts = data.get("posts") or []
@@ -311,7 +350,8 @@ def _summary(days=30, platform="instagram"):
 
 
 def _ask(question, days=90, platform="instagram", post_count=None):
-    import google.generativeai as genai
+    """Ask Gemini to answer a question using a compact Zernio analytics payload."""
+    from ..providers.gemini_search import generate_text
 
     data = _analytics(days, platform=platform)
     posts = data.get("posts") or []
@@ -320,15 +360,28 @@ def _ask(question, days=90, platform="instagram", post_count=None):
         posts = _profile_visible_posts(posts, platform_name=normalized_platform)
     limit = max(1, int(post_count or 25))
     compact_posts = []
-    for post in sorted(posts, key=lambda p: p.get("publishedAt") or p.get("scheduledFor") or "", reverse=True)[:limit]:
-        platform_item = next((p for p in post.get("platforms", []) if p.get("platform") == normalized_platform), {})
-        compact_posts.append({
-            "publishedAt": post.get("publishedAt"),
-            "scheduledFor": post.get("scheduledFor"),
-            "url": platform_item.get("platformPostUrl"),
-            "content": post.get("content"),
-            "analytics": post.get("analytics"),
-        })
+    for post in sorted(
+        posts,
+        key=lambda p: p.get("publishedAt") or p.get("scheduledFor") or "",
+        reverse=True,
+    )[:limit]:
+        platform_item = next(
+            (
+                p
+                for p in post.get("platforms", [])
+                if p.get("platform") == normalized_platform
+            ),
+            {},
+        )
+        compact_posts.append(
+            {
+                "publishedAt": post.get("publishedAt"),
+                "scheduledFor": post.get("scheduledFor"),
+                "url": platform_item.get("platformPostUrl"),
+                "content": post.get("content"),
+                "analytics": post.get("analytics"),
+            }
+        )
 
     label = "Instagram" if normalized_platform == "instagram" else "TikTok"
     prompt = (
@@ -339,22 +392,19 @@ def _ask(question, days=90, platform="instagram", post_count=None):
         f"Overview: {json.dumps(data.get('overview', {}), ensure_ascii=False)}\n"
         f"Posts: {json.dumps(compact_posts, ensure_ascii=False)[:18000]}"
     )
-    key = _load_gemini_key()
-    if not key:
-        raise RuntimeError("Gemini API key is not configured.")
-    genai.configure(api_key=key)
-    model = genai.GenerativeModel("gemini-2.5-flash-lite")
-    response = model.generate_content(prompt)
-    return response.text.strip()
+    return generate_text(prompt)
 
 
 def zernio_social(parameters=None, player=None):
+    """Dispatch social analytics actions and return a readable result or failure."""
     params = parameters or {}
     action = str(params.get("action") or "latest_post").strip().lower()
     username = params.get("username")
     days = int(params.get("days") or 90)
     post_count = params.get("post_count") or params.get("count") or params.get("limit")
-    platform = _normalize_platform(params.get("platform") or params.get("network") or "instagram")
+    platform = _normalize_platform(
+        params.get("platform") or params.get("network") or "instagram"
+    )
 
     try:
         if action in {"accounts", "status", "connected_accounts"}:
@@ -362,18 +412,32 @@ def zernio_social(parameters=None, player=None):
         elif action in {"followers", "follower_status", "account_growth"}:
             result = _followers(platform=platform)
         elif action in {"latest_post", "read_latest_post", "latest"}:
-            result = _latest_post(username=username, days=max(days, 180), platform=platform)
+            result = _latest_post(
+                username=username, days=max(days, 180), platform=platform
+            )
         elif action in {"recent_posts", "last_posts", "posts", "post_performance"}:
             if platform == "both":
                 result = "\n\n".join(
-                    _recent_posts(platform=item, username=username, days=max(days, 180), count=post_count or 2)
+                    _recent_posts(
+                        platform=item,
+                        username=username,
+                        days=max(days, 180),
+                        count=post_count or 2,
+                    )
                     for item in _platforms(platform)
                 )
             else:
-                result = _recent_posts(platform=platform, username=username, days=max(days, 180), count=post_count or 2)
+                result = _recent_posts(
+                    platform=platform,
+                    username=username,
+                    days=max(days, 180),
+                    count=post_count or 2,
+                )
         elif action in {"summary", "analytics", "performance"}:
             if platform == "both":
-                result = "\n\n".join(_summary(days=days, platform=item) for item in _platforms(platform))
+                result = "\n\n".join(
+                    _summary(days=days, platform=item) for item in _platforms(platform)
+                )
             else:
                 result = _summary(days=days, platform=platform)
         elif action in {"ask", "question"}:
@@ -381,9 +445,14 @@ def zernio_social(parameters=None, player=None):
             if not question:
                 return "Please include the social analytics question for Zernio."
             if platform == "both":
-                result = "\n\n".join(_ask(question, days=days, platform=item, post_count=post_count) for item in _platforms(platform))
+                result = "\n\n".join(
+                    _ask(question, days=days, platform=item, post_count=post_count)
+                    for item in _platforms(platform)
+                )
             else:
-                result = _ask(question, days=days, platform=platform, post_count=post_count)
+                result = _ask(
+                    question, days=days, platform=platform, post_count=post_count
+                )
         else:
             result = f"Unknown Zernio action: {action}"
     except Exception as e:

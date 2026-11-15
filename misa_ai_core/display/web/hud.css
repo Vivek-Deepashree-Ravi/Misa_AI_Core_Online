@@ -1,4 +1,4 @@
-/* Only the clock, date, location and three weather cards. */
+/* Clock, date, location, and forecast cards. */
 #misa-hud {
     position: fixed;
     z-index: 20;
@@ -11,7 +11,11 @@
     font-family: Inter, "Segoe UI", sans-serif;
     pointer-events: none;
 }
-#misa-hud * { box-sizing: border-box; }
+
+#misa-hud * {
+    box-sizing: border-box;
+}
+
 #misa-hud .hud-clock {
     font-size: clamp(36px, 5.6vw, 72px);
     font-weight: 300;
@@ -19,14 +23,27 @@
     letter-spacing: -.045em;
     line-height: 1;
 }
-#misa-hud .hud-date { margin-top: 7px; color: #e9dfb9; font-size: 13px; }
-#misa-hud .hud-location { margin-top: 4px; color: #adb8ca; font-size: 11px; overflow-wrap: anywhere; }
+
+#misa-hud .hud-date {
+    margin-top: 7px;
+    color: #e9dfb9;
+    font-size: 13px;
+}
+
+#misa-hud .hud-location {
+    margin-top: 4px;
+    color: #adb8ca;
+    font-size: 11px;
+    overflow-wrap: anywhere;
+}
+
 #misa-hud .hud-week {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
     margin-top: 14px;
 }
+
 #misa-hud .hud-day {
     display: flex;
     flex-direction: column;
@@ -39,23 +56,77 @@
     font-size: 12px;
     text-align: center;
 }
-#misa-hud .hud-day-name { font-weight: 500; color: #e0eaff; }
-#misa-hud .hud-weather-icon { display: block; width: 54px; height: 54px; margin: 2px auto; }
-#misa-hud .hud-day-temp { font-size: 16px; color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; }
-#misa-hud .hud-condition { min-height: 28px; color: #a5b9d8; font-size: 11px; line-height: 1.3; }
-#misa-hud .hud-rain { color: #a5b9d8; font-size: 10px; }
-/* Ensure no old left-side weather notification remains. */
-#misa-hud-alert { display: none !important; }
-@media (max-height: 700px) {
-    #misa-hud { top: 10px; width: min(380px, calc(100vw - 24px)); }
-    #misa-hud .hud-clock { font-size: clamp(32px, 4.5vw, 48px); }
-    #misa-hud .hud-date { margin-top: 4px; font-size: 11px; }
-    #misa-hud .hud-week { margin-top: 10px; }
-    #misa-hud .hud-day { padding: 8px 5px; gap: 5px; }
-    #misa-hud .hud-weather-icon { width: 40px; height: 40px; }
+
+#misa-hud .hud-day-name {
+    font-weight: 500;
+    color: #e0eaff;
 }
+
+#misa-hud .hud-weather-icon {
+    display: block;
+    width: 54px;
+    height: 54px;
+    margin: 2px auto;
+}
+
+#misa-hud .hud-day-temp {
+    font-size: 16px;
+    color: #fff;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+#misa-hud .hud-condition {
+    min-height: 28px;
+    color: #a5b9d8;
+    font-size: 11px;
+    line-height: 1.3;
+}
+
+#misa-hud .hud-rain {
+    color: #a5b9d8;
+    font-size: 10px;
+}
+
+/* Ensure no old left-side weather notification remains. */
+#misa-hud-alert {
+    display: none !important;
+}
+
+@media (max-height: 700px) {
+    #misa-hud {
+        top: 10px;
+        width: min(380px, calc(100vw - 24px));
+    }
+
+    #misa-hud .hud-clock {
+        font-size: clamp(32px, 4.5vw, 48px);
+    }
+
+    #misa-hud .hud-date {
+        margin-top: 4px;
+        font-size: 11px;
+    }
+
+    #misa-hud .hud-week {
+        margin-top: 10px;
+    }
+
+    #misa-hud .hud-day {
+        padding: 8px 5px;
+        gap: 5px;
+    }
+
+    #misa-hud .hud-weather-icon {
+        width: 40px;
+        height: 40px;
+    }
+}
+
 @media (max-width: 520px) {
-    #misa-hud .hud-day-temp { font-size: 14px; }
+    #misa-hud .hud-day-temp {
+        font-size: 14px;
+    }
 }
 
 /* Keep the orb and its glow entirely below weather and above the controls.
@@ -68,6 +139,7 @@
     overflow: hidden;
     pointer-events: none;
 }
+
 .app .orb {
     width: var(--misa-orb-size, 0px);
     max-width: none;

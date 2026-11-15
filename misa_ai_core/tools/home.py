@@ -1,3 +1,5 @@
+"""Resolve Home Assistant lights and switches and dispatch supported controls."""
+
 import json
 import os
 import re
@@ -7,10 +9,11 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from misa_ai_core.settings import get_secret
+from misa_ai_core.config.settings import get_secret
 
 
 def _project_dir() -> Path:
+    """Return the project directory or the packaged executable directory."""
     if getattr(sys, "frozen", False):
         return Path(sys.executable).parent
     return Path(__file__).resolve().parents[2]
@@ -20,6 +23,7 @@ CONFIG_PATH = _project_dir() / "config" / "home_assistant.json"
 
 
 def _load_config() -> dict:
+    """Merge local Home Assistant configuration with configured URL and token values."""
     config = {}
     if CONFIG_PATH.exists():
         try:
@@ -27,8 +31,16 @@ def _load_config() -> dict:
         except Exception:
             pass
 
-    url = os.getenv("HOME_ASSISTANT_URL") or get_secret("HOME_ASSISTANT_URL") or config.get("url")
-    token = os.getenv("HOME_ASSISTANT_TOKEN") or get_secret("HOME_ASSISTANT_TOKEN") or config.get("token")
+    url = (
+        os.getenv("HOME_ASSISTANT_URL")
+        or get_secret("HOME_ASSISTANT_URL")
+        or config.get("url")
+    )
+    token = (
+        os.getenv("HOME_ASSISTANT_TOKEN")
+        or get_secret("HOME_ASSISTANT_TOKEN")
+        or config.get("token")
+    )
     if url:
         config["url"] = str(url).rstrip("/")
     if token:
@@ -37,6 +49,7 @@ def _load_config() -> dict:
 
 
 def _request(method: str, path: str, payload: dict | None = None):
+    """Send an authenticated Home Assistant API request and decode its JSON body."""
     cfg = _load_config()
     url = cfg.get("url", "").rstrip("/")
     token = cfg.get("token", "")
@@ -58,30 +71,47 @@ def _request(method: str, path: str, payload: dict | None = None):
 
 
 def _states() -> list[dict]:
+    """Fetch the current Home Assistant entity states."""
     return _request("GET", "/api/states")
 
 
 def _norm(value: str) -> str:
+    """Normalize entity names and targets to lowercase alphanumeric words."""
     return re.sub(r"[^a-z0-9]+", " ", str(value or "").lower()).strip()
 
 
 def _friendly(entity: dict) -> str:
-    return str((entity.get("attributes") or {}).get("friendly_name") or entity.get("entity_id") or "")
+    """Return an entity friendly name, falling back to its entity ID."""
+    return str(
+        (entity.get("attributes") or {}).get("friendly_name")
+        or entity.get("entity_id")
+        or ""
+    )
 
 
 def _controllable(entity: dict) -> bool:
+    """Check whether an entity belongs to the light or switch domain."""
     entity_id = str(entity.get("entity_id", ""))
     return entity_id.startswith(("light.", "switch."))
 
 
 def _match_entities(target: str, domain: str = "any") -> list[dict]:
+    """Find controllable entities by substring or shared words; empty targets select lights."""
     target_norm = _norm(target)
     entities = [item for item in _states() if _controllable(item)]
     if domain in {"light", "switch"}:
-        entities = [item for item in entities if str(item.get("entity_id", "")).startswith(domain + ".")]
+        entities = [
+            item
+            for item in entities
+            if str(item.get("entity_id", "")).startswith(domain + ".")
+        ]
 
     if not target_norm or target_norm in {"all", "all lights", "lights", "the lights"}:
-        return [item for item in entities if str(item.get("entity_id", "")).startswith("light.")]
+        return [
+            item
+            for item in entities
+            if str(item.get("entity_id", "")).startswith("light.")
+        ]
 
     matches = []
     for item in entities:
@@ -94,7 +124,9 @@ def _match_entities(target: str, domain: str = "any") -> list[dict]:
     target_words = set(target_norm.split())
     scored = []
     for item in entities:
-        haystack_words = set(_norm(f"{item.get('entity_id', '')} {_friendly(item)}").split())
+        haystack_words = set(
+            _norm(f"{item.get('entity_id', '')} {_friendly(item)}").split()
+        )
         score = len(target_words & haystack_words)
         if score:
             scored.append((score, item))
@@ -103,6 +135,7 @@ def _match_entities(target: str, domain: str = "any") -> list[dict]:
 
 
 def _call_service(entity_id: str, action: str, brightness_pct: int | None = None):
+    """Invoke an entity service with optional light brightness conversion."""
     domain = entity_id.split(".", 1)[0]
     service = {
         "turn_on": "turn_on",
@@ -117,13 +150,23 @@ def _call_service(entity_id: str, action: str, brightness_pct: int | None = None
 
 
 def _entity_line(entity: dict) -> str:
+    """Format an entity name, identifier, and state for a tool response."""
     return f"{_friendly(entity)} ({entity.get('entity_id')}): {entity.get('state')}"
 
 
 def home_control(parameters: dict | None = None, player=None, **_) -> str:
+    """Resolve targets and dispatch supported status or light/switch actions."""
     params = parameters or {}
-    action = str(params.get("action") or "status").lower().strip().replace("-", "_").replace(" ", "_")
-    target = str(params.get("target") or params.get("entity") or params.get("description") or "").strip()
+    action = (
+        str(params.get("action") or "status")
+        .lower()
+        .strip()
+        .replace("-", "_")
+        .replace(" ", "_")
+    )
+    target = str(
+        params.get("target") or params.get("entity") or params.get("description") or ""
+    ).strip()
     domain = str(params.get("domain") or "any").lower().strip()
     brightness = params.get("brightness") or params.get("value")
 
@@ -131,7 +174,9 @@ def home_control(parameters: dict | None = None, player=None, **_) -> str:
         entities = [item for item in _states() if _controllable(item)]
         if not entities:
             return "Home Assistant is connected, but no light or switch entities were found."
-        return "Home Assistant devices:\n" + "\n".join(_entity_line(item) for item in entities[:40])
+        return "Home Assistant devices:\n" + "\n".join(
+            _entity_line(item) for item in entities[:40]
+        )
 
     entities = _match_entities(target, domain=domain)
     if not entities:
@@ -154,7 +199,11 @@ def home_control(parameters: dict | None = None, player=None, **_) -> str:
     changed = []
     for entity in entities:
         entity_id = str(entity.get("entity_id"))
-        _call_service(entity_id, service_action, int(brightness) if brightness is not None else None)
+        _call_service(
+            entity_id,
+            service_action,
+            int(brightness) if brightness is not None else None,
+        )
         changed.append(_friendly(entity))
 
     verb = {

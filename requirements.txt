@@ -3,7 +3,6 @@ numpy
 PyQt6
 PyQt6-WebEngine
 google-genai
-google-generativeai
 requests
 ddgs
 psutil

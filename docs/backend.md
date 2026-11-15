@@ -1,0 +1,136 @@
+# Backend architecture
+
+Misa runs as one Python desktop application in one Docker container. `bootstrap.py`
+creates the shared state, Qt presentation adapter, Gemini provider, session manager,
+and audio services. Qt runs on the main thread; an asyncio worker owns application
+commands and sessions.
+
+```text
+misa_ai_core/
+├── __main__.py
+├── bootstrap.py
+├── application/
+│   ├── assistant.py
+│   ├── session.py
+│   ├── state.py
+│   ├── events.py
+│   └── briefing.py
+├── audio/
+│   ├── capture.py
+│   ├── playback.py
+│   └── resampling.py
+├── providers/
+│   ├── contracts.py
+│   ├── gemini_live.py
+│   ├── gemini_search.py
+│   └── openrouter.py
+├── tools/
+│   ├── registry.py
+│   ├── executor.py
+│   ├── weather.py
+│   ├── web_search.py
+│   ├── market.py
+│   ├── social.py
+│   ├── home.py
+│   └── device.py
+├── memory/
+│   ├── repository.py
+│   └── extraction.py
+├── config/
+│   ├── settings.py
+│   └── credentials.py
+├── display/
+│   ├── window.py
+│   ├── bridge.py
+│   └── web/
+└── persona/
+    └── system_prompt.txt
+```
+
+Every package also has an `__init__.py`.
+
+## Component boundaries
+
+| Component | Responsibility |
+| --- | --- |
+| `bootstrap.py` | Dependency wiring, Qt startup, worker lifecycle, PID cleanup, and SIGINT/SIGTERM handling |
+| `application/assistant.py` | Conversation flow, command processing, instructions, and supervised audio/tool tasks |
+| `application/session.py` | Connect, reconnect, discard closed connections, and cancel session work |
+| `application/state.py` | Authoritative activity state, synchronized location, fresh clock context, and listening-state persistence |
+| `application/events.py` | Plain command/event values and the presentation protocol |
+| `application/briefing.py` | One-time startup weather and sourced news |
+| `audio/` | Hardware capture/playback and stateful PCM resampling; no provider SDK or Qt imports |
+| `providers/contracts.py` | Separate live-voice and text-generation interfaces plus normalized incoming events |
+| `providers/gemini_live.py` | Gemini SDK configuration and audio/text/tool message translation |
+| `providers/gemini_search.py` | Google-grounded search and Gemini social-question generation |
+| `providers/openrouter.py` | Lazy helper client, text/JSON/vision calls, retries, and model fallback |
+| `tools/registry.py` | Bind exposed schemas and application handlers together |
+| `tools/executor.py` | Argument validation, response-suppression policy, concurrency limits, deadlines, and structured results |
+| `tools/weather.py`, `web_search.py`, `market.py`, `social.py`, `home.py`, `device.py` | Existing integrations under their new names |
+| `memory/repository.py` | Existing bounded JSON memory and prompt formatting |
+| `memory/extraction.py` | Optional AI extraction, separate from storage; automatic extraction remains disabled |
+| `config/` | Configuration and credential operations rooted at the project directory |
+| `display/window.py`, `bridge.py` | Render Qt/WebEngine UI and translate commands/events across threads |
+
+Provider SDK objects stay in provider adapters. The controller publishes plain
+presentation events and accepts commands. The GUI's mute button queues a command;
+the application persists it and publishes the resulting state. CLI updates use the
+same persisted state file.
+
+Tool requests run in managed session tasks, so a lookup does not pause reception
+of incoming audio. Session cancellation cancels async tool tasks and obsolete
+results are not delivered to a replacement connection. Cancelling a coroutine
+waiting on a synchronous integration cannot stop that integration's running OS
+thread or undo an action already sent. Completion after timeout is unverified;
+there are no automatic retries of device actions.
+
+## Docker and persistent data
+
+The image still runs `python -u -m misa_ai_core`. `start_assistant.py` also invokes
+`bootstrap.main()`. The launcher, desktop/audio mounts, host UID/GID, and environment
+file remain supported. Compose uses an init process and allows 60 seconds for
+cooperative shutdown before Docker enforces termination.
+
+The root-level directories remain distinct from Python packages:
+
+| Host directory | Container directory | Purpose |
+| --- | --- | --- |
+| `memory/` | `/app/memory` | Existing personal memory |
+| `config/` | `/app/config` | Existing local integration configuration |
+| `runtime/` | `/app/runtime` | Listening state, process ID, and broker session |
+
+Moving `settings.py` into `misa_ai_core/config/` does not move `.env` or these data
+files. Existing secrets and saved memory are not rewritten by the migration.
+
+Rebuild to install the new source layout into the image:
+
+```bash
+docker compose up -d --build misa
+```
+
+The Angel CLI module is now `misa_ai_core.tools.market`. The public model-facing
+tool name remains `angel_market`.
+
+## Checks
+
+Use Python 3.11, matching the Docker image. Install the formatter with
+`python -m pip install -r requirements-dev.txt`, then run:
+
+```bash
+python -m ruff check misa_ai_core start_assistant.py setup.py assistantctl
+python -m ruff check --select I misa_ai_core start_assistant.py setup.py assistantctl
+python -m ruff format --check misa_ai_core start_assistant.py setup.py assistantctl
+python -m unittest discover -s tests -v
+docker compose config --quiet
+```
+
+The tests cover broker data, laptop controls, tool validation/deadlines, mute
+persistence, ongoing receive processing during tool work, stale session results,
+reconnect cleanup, audio resource cleanup, and optional SDK/Qt imports. SDK/Qt
+checks skip when their dependencies are absent on the host; they run in the image.
+No tests require a live provider request or physical audio device.
+
+Existing limitations outside this migration include the broad voice-mute pattern,
+credential-file rewriting that retains only selected settings, and fuzzy Home
+Assistant targeting. Memory remains JSON storage; this migration does not replace
+it with a database.

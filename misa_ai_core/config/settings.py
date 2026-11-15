@@ -1,3 +1,5 @@
+"""Load application configuration and persist supported provider credentials."""
+
 import json
 import os
 import sys
@@ -5,9 +7,10 @@ from pathlib import Path
 
 
 def base_dir() -> Path:
+    """Return the project directory or the packaged executable directory."""
     if getattr(sys, "frozen", False):
         return Path(sys.executable).parent
-    return Path(__file__).resolve().parent.parent
+    return Path(__file__).resolve().parents[2]
 
 
 BASE_DIR = base_dir()
@@ -30,6 +33,7 @@ KEY_ALIASES = {
 
 
 def _parse_env_file(path: Path = ENV_FILE) -> dict:
+    """Read simple key/value settings from the local environment file."""
     data = {}
     if not path.exists():
         return data
@@ -45,6 +49,7 @@ def _parse_env_file(path: Path = ENV_FILE) -> dict:
 
 
 def _load_legacy_json() -> dict:
+    """Load legacy credentials, returning an empty mapping on failure."""
     if not LEGACY_JSON_FILE.exists():
         return {}
     try:
@@ -54,6 +59,7 @@ def _load_legacy_json() -> dict:
 
 
 def get_config() -> dict:
+    """Merge legacy settings, nonempty file values, and supported environment overrides."""
     config = {}
     legacy = _load_legacy_json()
     for env_key, legacy_key in KEY_ALIASES.items():
@@ -63,7 +69,15 @@ def get_config() -> dict:
     env_file = _parse_env_file()
     config.update({k: v for k, v in env_file.items() if v})
 
-    for env_key in KEY_ALIASES:
+    for env_key in set(KEY_ALIASES) | {
+        "GEMINI_LIVE_MODEL",
+        "GEMINI_SEARCH_MODEL",
+        "MISA_TIMEZONE",
+        "MISA_INPUT_DEVICE",
+        "MISA_OUTPUT_DEVICE",
+        "MISA_INPUT_DEVICE_RATE",
+        "MISA_OUTPUT_DEVICE_RATE",
+    }:
         if os.getenv(env_key):
             config[env_key] = os.environ[env_key].strip()
 
@@ -71,17 +85,24 @@ def get_config() -> dict:
 
 
 def get_secret(name: str, default: str = "") -> str:
+    """Return a trimmed configuration value or the supplied default."""
     return str(get_config().get(name, default) or "").strip()
 
 
 def require_secret(name: str) -> str:
+    """Return a required credential or raise a configuration error."""
     value = get_secret(name)
     if not value:
-        raise RuntimeError(f"{name} is not configured. Create a .env file from .env.example.")
+        raise RuntimeError(
+            f"{name} is not configured. Create a .env file from .env.example."
+        )
     return value
 
 
-def write_env(gemini_api_key: str, openrouter_api_key: str, zernio_api_key: str = "") -> None:
+def write_env(
+    gemini_api_key: str, openrouter_api_key: str, zernio_api_key: str = ""
+) -> None:
+    """Rewrite credentials while retaining the explicitly supported integration keys."""
     existing = _parse_env_file()
     lines = [
         f"GEMINI_API_KEY={gemini_api_key.strip()}",
@@ -92,12 +113,30 @@ def write_env(gemini_api_key: str, openrouter_api_key: str, zernio_api_key: str 
     elif existing.get("ZERNIO_API_KEY"):
         lines.append(f"ZERNIO_API_KEY={existing['ZERNIO_API_KEY']}")
 
-    for key in ("HOME_ASSISTANT_URL", "HOME_ASSISTANT_TOKEN", "ANGEL_API_KEY",
-                "ANGEL_CLIENT_CODE", "ANGEL_CLIENT_PUBLIC_IP", "ANGEL_CLIENT_LOCAL_IP"):
+    for key in (
+        "HOME_ASSISTANT_URL",
+        "HOME_ASSISTANT_TOKEN",
+        "ANGEL_API_KEY",
+        "ANGEL_CLIENT_CODE",
+        "ANGEL_CLIENT_PUBLIC_IP",
+        "ANGEL_CLIENT_LOCAL_IP",
+    ):
         if existing.get(key):
             lines.append(f"{key}={existing[key]}")
     ENV_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def is_configured() -> bool:
+    """Check whether both Gemini and OpenRouter credentials are present."""
     return bool(get_secret("GEMINI_API_KEY") and get_secret("OPENROUTER_API_KEY"))
+
+
+PROMPT_PATH = BASE_DIR / "misa_ai_core" / "persona" / "system_prompt.txt"
+
+
+def load_system_prompt() -> str:
+    """Read the assistant persona, falling back to concise tool-use instructions."""
+    try:
+        return PROMPT_PATH.read_text(encoding="utf-8")
+    except OSError:
+        return "You are Misa, a personal Linux laptop assistant. Be concise and use tools for live data and actions."

@@ -1,0 +1,2 @@
+# Formatting and import organization; runtime dependencies stay in requirements.txt.
+ruff==0.14.5

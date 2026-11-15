@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import Mock, patch
 from datetime import datetime, timedelta
 
-from misa_ai_core.tools import angel_market as market
+from misa_ai_core.tools import market
 
 
 class AngelTests(unittest.TestCase):

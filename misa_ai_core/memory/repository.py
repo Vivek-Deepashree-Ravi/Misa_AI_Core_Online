@@ -1,36 +1,40 @@
+"""Persist bounded personal memory and provide optional AI extraction helpers."""
+
 import json
-import re
-from datetime import datetime
-from threading import Lock
-from pathlib import Path
 import sys
+from datetime import datetime
+from pathlib import Path
+from threading import Lock
 
 
 def get_base_dir() -> Path:
+    """Return the project directory or the packaged executable directory."""
     if getattr(sys, "frozen", False):
         return Path(sys.executable).parent
     return Path(__file__).resolve().parents[2]
 
 
-BASE_DIR         = get_base_dir()
-MEMORY_PATH      = BASE_DIR / "memory" / "long_term.json"
-_lock            = Lock()
+BASE_DIR = get_base_dir()
+MEMORY_PATH = BASE_DIR / "memory" / "long_term.json"
+_lock = Lock()
 MAX_VALUE_LENGTH = 380
 MEMORY_MAX_CHARS = 2200
 
 
 def _empty_memory() -> dict:
+    """Create an empty memory mapping with the supported categories."""
     return {
-        "identity":      {},
-        "preferences":   {},
-        "projects":      {},
+        "identity": {},
+        "preferences": {},
+        "projects": {},
         "relationships": {},
-        "wishes":        {},
-        "notes":         {}
+        "wishes": {},
+        "notes": {},
     }
 
 
 def load_memory() -> dict:
+    """Load saved memory and supply missing categories or an empty fallback."""
     if not MEMORY_PATH.exists():
         return _empty_memory()
 
@@ -50,6 +54,7 @@ def load_memory() -> dict:
 
 
 def _all_entries(memory: dict) -> list[tuple]:
+    """Collect categorized entries that contain a stored value."""
     entries = []
     for cat, items in memory.items():
         if not isinstance(items, dict):
@@ -61,6 +66,7 @@ def _all_entries(memory: dict) -> list[tuple]:
 
 
 def _trim_to_limit(memory: dict) -> dict:
+    """Remove the oldest dated entries until memory fits its character budget."""
     serialized = json.dumps(memory, ensure_ascii=False)
     if len(serialized) <= MEMORY_MAX_CHARS:
         return memory
@@ -78,6 +84,7 @@ def _trim_to_limit(memory: dict) -> dict:
 
 
 def save_memory(memory: dict) -> None:
+    """Trim and write a memory mapping while holding the file-write lock."""
     if not isinstance(memory, dict):
         return
 
@@ -86,18 +93,19 @@ def save_memory(memory: dict) -> None:
     MEMORY_PATH.parent.mkdir(parents=True, exist_ok=True)
     with _lock:
         MEMORY_PATH.write_text(
-            json.dumps(memory, indent=2, ensure_ascii=False),
-            encoding="utf-8"
+            json.dumps(memory, indent=2, ensure_ascii=False), encoding="utf-8"
         )
 
 
 def _truncate_value(val: str) -> str:
+    """Limit the length of string values retained in personal memory."""
     if isinstance(val, str) and len(val) > MAX_VALUE_LENGTH:
         return val[:MAX_VALUE_LENGTH].rstrip() + "…"
     return val
 
 
 def _recursive_update(target: dict, updates: dict) -> bool:
+    """Merge nested facts and date changed values, reporting whether anything changed."""
     changed = False
     for key, value in updates.items():
         if value is None:
@@ -117,7 +125,7 @@ def _recursive_update(target: dict, updates: dict) -> bool:
             else:
                 new_val = _truncate_value(str(value))
 
-            entry    = {"value": new_val, "updated": datetime.now().strftime("%Y-%m-%d")}
+            entry = {"value": new_val, "updated": datetime.now().strftime("%Y-%m-%d")}
             existing = target.get(key, {})
             if not isinstance(existing, dict) or existing.get("value") != new_val:
                 target[key] = entry
@@ -127,6 +135,7 @@ def _recursive_update(target: dict, updates: dict) -> bool:
 
 
 def update_memory(memory_update: dict) -> dict:
+    """Load memory, merge supplied facts, and persist changes when needed."""
     if not isinstance(memory_update, dict) or not memory_update:
         return load_memory()
 
@@ -137,95 +146,24 @@ def update_memory(memory_update: dict) -> dict:
     return memory
 
 
-def should_extract_memory(user_text: str, misa_text: str, api_key: str = "") -> bool:
-    try:
-        from misa_ai_core.ai.openrouter_gateway import client
-
-        combined = f"User: {user_text[:300]}\nMisa: {misa_text[:1000]}"
-
-        result = client.chat(
-            f"Does this conversation contain ANY of the following?\n"
-            f"- Personal facts (name, age, city, job, birthday, nationality)\n"
-            f"- Preferences or favorites (food, color, music, sport, game, film, book, etc.)\n"
-            f"- Active projects or goals the user is working on\n"
-            f"- People in the user's life (friends, family, partner, colleagues)\n"
-            f"- Things the user wants to do or buy in the future\n"
-            f"- Any other fact worth remembering long-term\n\n"
-            f"Reply only YES or NO.\n\nConversation:\n{combined}",
-            system="You are a memory relevance checker. Reply only YES or NO.",
-            max_tokens=5,
-            temperature=0.0,
-        )
-        return "YES" in result.upper()
-
-    except Exception as e:
-        print(f"[Memory] ⚠️ Stage1 check failed: {e}")
-        return False
-
-
-def extract_memory(user_text: str, misa_text: str, api_key: str = "") -> dict:
-    try:
-        from misa_ai_core.ai.openrouter_gateway import client
-
-        combined = f"User: {user_text[:600]}\nMisa: {misa_text[:300]}"
-
-        raw = client.chat(
-            f"Extract ALL memorable personal facts from this conversation. Any language.\n"
-            f"Return ONLY valid JSON. Use {{}} if truly nothing is worth saving.\n\n"
-            f"Category guide:\n"
-            f"  identity      → name, age, birthday, city, country, job, school, nationality, language\n"
-            f"  preferences   → ANY favorite or preferred thing:\n"
-            f"                  favorite_food, favorite_color, favorite_music, favorite_film,\n"
-            f"                  favorite_game, favorite_sport, favorite_book, favorite_artist,\n"
-            f"                  favorite_country, hobbies, interests, dislikes, etc.\n"
-            f"  projects      → projects being built, ongoing work, goals, ideas in progress\n"
-            f"                  (e.g. assistant_core: 'Building a private AI assistant')\n"
-            f"  relationships → people mentioned: friends, family, partner, colleagues\n"
-            f"                  (e.g. best_friend_ali: 'Best friend, met in university')\n"
-            f"  wishes        → future plans, things to buy, travel plans, dreams\n"
-            f"  notes         → anything else worth remembering (habits, schedule, etc.)\n\n"
-            f"IMPORTANT:\n"
-            f"- Be LIBERAL: if something MIGHT be worth remembering, include it.\n"
-            f"- Extract from BOTH user and Misa turns.\n"
-            f"- Skip: search results, temporary tool outputs, and one-time commands.\n"
-            f"- Use concise English values regardless of conversation language.\n\n"
-            f"Format:\n"
-            f'{{"identity":{{"name":{{"value":"Ali"}}}},\n'
-            f' "preferences":{{"favorite_color":{{"value":"blue"}}}},\n'
-            f' "projects":{{"assistant_core":{{"value":"private AI assistant"}}}},\n'
-            f' "relationships":{{"friend_yusuf":{{"value":"close friend"}}}},\n'
-            f' "wishes":{{"buy_guitar":{{"value":"wants an acoustic guitar"}}}},\n'
-            f' "notes":{{"works_at_night":{{"value":"usually active late at night"}}}}}}\n\n'
-            f"Conversation:\n{combined}\n\nJSON:",
-            system="Return ONLY valid JSON. No markdown, no explanation, no extra text.",
-            max_tokens=1024,
-            temperature=0.2,
-        )
-
-        clean = raw.strip()
-        clean = re.sub(r"```(?:json)?", "", clean).strip().rstrip("`").strip()
-
-        if not clean or clean == "{}":
-            return {}
-
-        return json.loads(clean)
-
-    except json.JSONDecodeError:
-        return {}
-    except Exception as e:
-        if "429" not in str(e):
-            print(f"[Memory] ⚠️ Extract failed: {e}")
-        return {}
-
-
 def format_memory_for_prompt(memory: dict | None) -> str:
+    """Render saved facts as a bounded context block for a new AI session."""
     if not memory:
         return ""
 
     lines = []
 
-    identity  = memory.get("identity", {})
-    id_fields = ["name", "age", "birthday", "city", "job", "language", "school", "nationality"]
+    identity = memory.get("identity", {})
+    id_fields = [
+        "name",
+        "age",
+        "birthday",
+        "city",
+        "job",
+        "language",
+        "school",
+        "nationality",
+    ]
     for field in id_fields:
         entry = identity.get(field)
         if entry:
@@ -287,7 +225,9 @@ def format_memory_for_prompt(memory: dict | None) -> str:
     if not lines:
         return ""
 
-    header = "[WHAT YOU KNOW ABOUT THIS PERSON — use naturally, never recite like a list]\n"
+    header = (
+        "[WHAT YOU KNOW ABOUT THIS PERSON — use naturally, never recite like a list]\n"
+    )
     result = header + "\n".join(lines)
     if len(result) > 2000:
         result = result[:1997] + "…"
@@ -296,6 +236,7 @@ def format_memory_for_prompt(memory: dict | None) -> str:
 
 
 def remember(key: str, value: str, category: str = "notes") -> str:
+    """Store one fact in a supported category and return an acknowledgement."""
     valid = {"identity", "preferences", "projects", "relationships", "wishes", "notes"}
     if category not in valid:
         category = "notes"
@@ -304,13 +245,15 @@ def remember(key: str, value: str, category: str = "notes") -> str:
 
 
 def forget(key: str, category: str = "notes") -> str:
+    """Remove a named fact from its category when the fact exists."""
     memory = load_memory()
-    cat    = memory.get(category, {})
+    cat = memory.get(category, {})
     if key in cat:
         del cat[key]
         memory[category] = cat
         save_memory(memory)
         return f"Forgotten: {category}/{key}"
     return f"Not found: {category}/{key}"
+
 
 forget_memory = forget

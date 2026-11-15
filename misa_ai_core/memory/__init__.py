@@ -1,1 +1,1 @@
-#memory package 
+"""Personal-memory storage and credential compatibility helpers."""

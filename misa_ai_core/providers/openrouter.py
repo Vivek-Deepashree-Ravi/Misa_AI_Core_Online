@@ -1,29 +1,29 @@
-import sys
-import time
+"""Provide OpenRouter text and vision requests with ordered model fallback."""
+
 import base64
+import json
 import logging
+import time
+from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
 import requests
-from misa_ai_core.settings import require_secret
 
-logging.basicConfig(level=logging.INFO)
+from misa_ai_core.config.settings import require_secret
+
 logger = logging.getLogger("openrouter_client")
 
-def _get_base_dir() -> Path:
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).parent
-    return Path(__file__).resolve().parent
 
-
-BASE_DIR     = _get_base_dir()
 def _load_api_key() -> str:
+    """Load the required OpenRouter key and add context to configuration errors."""
     try:
         return require_secret("OPENROUTER_API_KEY")
     except Exception as e:
         raise RuntimeError(f"Failed to load OpenRouter API key: {e}")
 
+
+# Ordered fallback pools and request policy.
 TEXT_MODELS: list[str] = [
     "nvidia/nemotron-3-super-120b-a12b:free",
     "nousresearch/hermes-3-llama-3.1-405b:free",
@@ -60,28 +60,33 @@ VISION_MODELS: list[str] = [
     "nvidia/nemotron-3-super-120b-a12b:free",
 ]
 
-API_URL               = "https://openrouter.ai/api/v1/chat/completions"
-DEFAULT_MAX_TOKENS    = 4096
-DEFAULT_TEMPERATURE   = 0.7
-REQUEST_TIMEOUT       = 60   # seconds per request
-MAX_RETRIES_PER_MODEL = 2    # attempts before moving to next model
-RETRY_DELAY           = 2    # seconds between retries
-RATE_LIMIT_COOLDOWN   = 60   # seconds before retrying a rate-limited model
+API_URL = "https://openrouter.ai/api/v1/chat/completions"
+DEFAULT_MAX_TOKENS = 4096
+DEFAULT_TEMPERATURE = 0.7
+REQUEST_TIMEOUT = 60  # seconds per request
+MAX_RETRIES_PER_MODEL = 2  # attempts before moving to next model
+RETRY_DELAY = 2  # seconds between retries
+RATE_LIMIT_COOLDOWN = 60  # seconds before retrying a rate-limited model
 
 _rate_limited: dict[str, float] = {}
 
+
 class OpenRouterClient:
+    """Send helper requests through model pools with retries and cooldowns."""
 
     def __init__(self) -> None:
-        self.api_key  = _load_api_key()
+        """Load credentials and prepare shared OpenRouter request headers."""
+        self.api_key = _load_api_key()
         self._headers = {
             "Authorization": f"Bearer {self.api_key}",
-            "Content-Type":  "application/json",
-            "HTTP-Referer":  "https://github.com/your-github-name/Misa_AI_Core",
-            "X-Title":       "Misa AI Core",
+            "Content-Type": "application/json",
+            "HTTP-Referer": "https://github.com/your-github-name/Misa_AI_Core",
+            "X-Title": "Misa AI Core",
         }
 
+    # Transport, cooldown tracking, and fallback selection.
     def _is_rate_limited(self, model: str) -> bool:
+        """Check a model cooldown and clear it when the cooldown has expired."""
         ts = _rate_limited.get(model)
         if ts is None:
             return False
@@ -91,6 +96,7 @@ class OpenRouterClient:
         return True
 
     def _set_rate_limited(self, model: str) -> None:
+        """Record a model rate limit and start its cooldown period."""
         _rate_limited[model] = time.time()
         logger.warning(
             f"[OpenRouter] Rate limited: {model} — "
@@ -105,10 +111,11 @@ class OpenRouterClient:
         temperature: float = DEFAULT_TEMPERATURE,
         response_format: Optional[dict] = None,
     ) -> Optional[str]:
+        """Request one model with retries, returning no result after failure."""
         payload: dict = {
-            "model":       model,
-            "messages":    messages,
-            "max_tokens":  max_tokens,
+            "model": model,
+            "messages": messages,
+            "max_tokens": max_tokens,
             "temperature": temperature,
         }
         if response_format:
@@ -128,11 +135,11 @@ class OpenRouterClient:
                     return None
 
                 if resp.status_code == 200:
-                    data    = resp.json()
+                    data = resp.json()
                     content = (
                         data.get("choices", [{}])[0]
-                            .get("message", {})
-                            .get("content", "")
+                        .get("message", {})
+                        .get("content", "")
                     )
                     return content.strip() if content else None
 
@@ -163,13 +170,15 @@ class OpenRouterClient:
         temperature: float = DEFAULT_TEMPERATURE,
         response_format: Optional[dict] = None,
     ) -> str:
+        """Try the requested model and then available models in pool order."""
         if model and not self._is_rate_limited(model):
-            result = self._call(model, messages, max_tokens, temperature, response_format)
+            result = self._call(
+                model, messages, max_tokens, temperature, response_format
+            )
             if result:
                 return result
             logger.info(
-                f"[OpenRouter] Requested model failed, "
-                f"falling back to pool: {model}"
+                f"[OpenRouter] Requested model failed, falling back to pool: {model}"
             )
 
         for m in pool:
@@ -186,20 +195,22 @@ class OpenRouterClient:
             "Check your API key and network connection."
         )
 
+    # Public text, structured-output, and vision helpers.
     def chat(
         self,
         prompt: str,
         system: str = (
-            "You are a component of Misa AI Core, a private Raspberry Pi assistant. "
+            "You are a component of Misa AI Core, a personal Linux laptop assistant. "
             "Be concise, helpful, and precise."
         ),
         model: Optional[str] = None,
         max_tokens: int = DEFAULT_MAX_TOKENS,
         temperature: float = DEFAULT_TEMPERATURE,
     ) -> str:
+        """Send a system instruction and user prompt through the text model pool."""
         messages = [
             {"role": "system", "content": system},
-            {"role": "user",   "content": prompt},
+            {"role": "user", "content": prompt},
         ]
         return self._call_with_fallback(
             TEXT_MODELS, messages, model, max_tokens, temperature
@@ -209,15 +220,15 @@ class OpenRouterClient:
         self,
         prompt: str,
         system: str = (
-            "Return ONLY valid JSON. "
-            "No markdown fences, no extra text, no explanation."
+            "Return ONLY valid JSON. No markdown fences, no extra text, no explanation."
         ),
         model: Optional[str] = None,
         max_tokens: int = DEFAULT_MAX_TOKENS,
     ) -> dict:
+        """Request text, strip optional Markdown fences, and parse the JSON response."""
         messages = [
             {"role": "system", "content": system},
-            {"role": "user",   "content": prompt},
+            {"role": "user", "content": prompt},
         ]
         raw = self._call_with_fallback(
             TEXT_MODELS, messages, model, max_tokens, temperature=0.2
@@ -239,8 +250,7 @@ class OpenRouterClient:
                 f"Raw response (first 300 chars): {raw[:300]}"
             )
             raise ValueError(
-                f"Model returned unparseable JSON: {e}\n"
-                f"Raw output: {raw[:200]}"
+                f"Model returned unparseable JSON: {e}\nRaw output: {raw[:200]}"
             )
 
     def vision(
@@ -252,6 +262,7 @@ class OpenRouterClient:
         model: Optional[str] = None,
         max_tokens: int = 1024,
     ) -> str:
+        """Send a prompt and base64 image through the vision model pool."""
         messages = [
             {"role": "system", "content": system},
             {
@@ -259,9 +270,7 @@ class OpenRouterClient:
                 "content": [
                     {
                         "type": "image_url",
-                        "image_url": {
-                            "url": f"data:{mime};base64,{image_b64}"
-                        },
+                        "image_url": {"url": f"data:{mime};base64,{image_b64}"},
                     },
                     {"type": "text", "text": prompt},
                 ],
@@ -279,13 +288,14 @@ class OpenRouterClient:
         model: Optional[str] = None,
         max_tokens: int = 1024,
     ) -> str:
+        """Read and encode an image file before submitting a vision request."""
         path = Path(image_path)
         mime_map = {
-            ".png":  "image/png",
-            ".jpg":  "image/jpeg",
+            ".png": "image/png",
+            ".jpg": "image/jpeg",
             ".jpeg": "image/jpeg",
             ".webp": "image/webp",
-            ".gif":  "image/gif",
+            ".gif": "image/gif",
         }
         mime = mime_map.get(path.suffix.lower(), "image/png")
 
@@ -301,23 +311,30 @@ class OpenRouterClient:
         max_tokens: int = DEFAULT_MAX_TOKENS,
         temperature: float = DEFAULT_TEMPERATURE,
     ) -> str:
-    
+        """Submit an existing conversation through the text model pool."""
         return self._call_with_fallback(
             TEXT_MODELS, messages, model, max_tokens, temperature
         )
 
     def available_models(self) -> dict:
+        """Report configured model pools and models currently marked rate limited."""
         return {
-            "text_models":   TEXT_MODELS,
+            "text_models": TEXT_MODELS,
             "vision_models": VISION_MODELS,
-            "rate_limited":  list(_rate_limited.keys()),
-            "total_text":    len(TEXT_MODELS),
-            "total_vision":  len(VISION_MODELS),
+            "rate_limited": list(_rate_limited.keys()),
+            "total_text": len(TEXT_MODELS),
+            "total_vision": len(VISION_MODELS),
         }
 
-client = OpenRouterClient()
+
+@lru_cache(maxsize=1)
+def get_client() -> OpenRouterClient:
+    """Create the helper client only when an OpenRouter operation is requested."""
+    return OpenRouterClient()
+
 
 if __name__ == "__main__":
+    client = get_client()
     print("=" * 55)
     print("  Misa AI Core - OpenRouter Client Self-Test")
     print("=" * 55)
@@ -326,7 +343,7 @@ if __name__ == "__main__":
     try:
         reply = client.chat("Introduce yourself in one sentence.")
         print(f"  Response : {reply}")
-        print(f"  Status   : PASS ✓")
+        print("  Status   : PASS ✓")
     except Exception as e:
         print(f"  Status   : FAIL ✗ — {e}")
 
@@ -334,24 +351,24 @@ if __name__ == "__main__":
     try:
         data = client.chat_json(
             'List 3 programming languages. Format: {"languages": ["a", "b", "c"]}',
-            system="Return only valid JSON. No extra text."
+            system="Return only valid JSON. No extra text.",
         )
         print(f"  Response : {data}")
-        print(f"  Status   : PASS ✓")
+        print("  Status   : PASS ✓")
     except Exception as e:
         print(f"  Status   : FAIL ✗ — {e}")
 
     print("\n[TEST 3] Multi-turn conversation...")
     try:
         history = [
-            {"role": "system",    "content": "You are a helpful assistant. Be brief."},
-            {"role": "user",      "content": "My name is Sonu."},
+            {"role": "system", "content": "You are a helpful assistant. Be brief."},
+            {"role": "user", "content": "My name is Sonu."},
             {"role": "assistant", "content": "Hello Sonu, how can I help you?"},
-            {"role": "user",      "content": "What is my name?"},
+            {"role": "user", "content": "What is my name?"},
         ]
         reply = client.multi_turn(history)
         print(f"  Response : {reply}")
-        print(f"  Status   : PASS ✓")
+        print("  Status   : PASS ✓")
     except Exception as e:
         print(f"  Status   : FAIL ✗ — {e}")
 
@@ -360,7 +377,7 @@ if __name__ == "__main__":
     print(f"  Text models   : {info['total_text']}")
     print(f"  Vision models : {info['total_vision']}")
     print(f"  Rate limited  : {info['rate_limited'] or 'none'}")
-    print(f"  Status        : PASS ✓")
+    print("  Status        : PASS ✓")
 
     print("\n" + "=" * 55)
     print("  All tests complete.")
