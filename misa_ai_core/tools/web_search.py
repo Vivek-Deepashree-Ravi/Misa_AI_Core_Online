@@ -114,9 +114,17 @@ def web_search(parameters, response=None, player=None, session_memory=None):
         return finish(result)
     except Exception as exc:
         # Log error types, not API keys or exception URLs containing credentials.
-        errors.append("Gemini: " + type(exc).__name__)
+        detail = type(exc).__name__
+        code = getattr(exc, "code", None)
+        if isinstance(code, int) and not isinstance(code, bool):
+            detail += f" (HTTP {code})"
+        if code == 404:
+            detail += "; check GEMINI_SEARCH_MODEL availability for this API key"
+        elif code == 429:
+            detail += "; check Gemini quota, rate limits and billing"
+        errors.append("Gemini: " + detail)
         print(
-            f"[WebSearch] Gemini unavailable/ungrounded: {type(exc).__name__}; trying DDGS",
+            f"[WebSearch] Gemini unavailable/ungrounded: {detail}; trying DDGS",
             flush=True,
         )
     try:

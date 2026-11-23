@@ -260,7 +260,7 @@ then supported nonempty process-environment overrides. Docker Compose supplies
 | --- | --- | --- |
 | `GEMINI_API_KEY` | Live voice and Gemini helper authentication | Required for voice |
 | `GEMINI_LIVE_MODEL` | Gemini Live model | `gemini-3.1-flash-live-preview` |
-| `GEMINI_SEARCH_MODEL` | Grounded search model | `gemini-2.5-flash` |
+| `GEMINI_SEARCH_MODEL` | Grounded search model | `gemini-3.8-flash` |
 | `OPENROUTER_API_KEY` | Optional text/JSON/vision helpers | Required when those helpers are called |
 | `MISA_TIMEZONE` | Clock fallback before IP timezone is available | `Asia/Kolkata` |
 | `MISA_INPUT_DEVICE` | Microphone device name or numeric index | `pulse` |

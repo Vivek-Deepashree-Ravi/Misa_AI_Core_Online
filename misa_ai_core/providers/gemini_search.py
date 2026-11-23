@@ -90,11 +90,12 @@ def grounded_search(query, mode, timelimit):
     if mode == "news":
         instructions += f"This is a news request. Prefer recent reports; requested recency: {timelimit or 'unspecified'}. "
     client = genai.Client(
-        api_key=require_secret("GEMINI_API_KEY"), http_options={"timeout": 20000}
+        api_key=require_secret("GEMINI_API_KEY"),
+        http_options={"api_version": "v1beta", "timeout": 20000},
     )
     try:
         response = client.models.generate_content(
-            model=get_secret("GEMINI_SEARCH_MODEL", "gemini-2.5-flash"),
+            model=get_secret("GEMINI_SEARCH_MODEL", "gemini-3.8-flash"),
             contents=query,
             config={
                 "system_instruction": instructions,
@@ -113,7 +114,8 @@ def generate_text(prompt: str, model: str = "gemini-2.5-flash-lite") -> str:
     from google import genai
 
     client = genai.Client(
-        api_key=require_secret("GEMINI_API_KEY"), http_options={"timeout": 20000}
+        api_key=require_secret("GEMINI_API_KEY"),
+        http_options={"api_version": "v1beta", "timeout": 20000},
     )
     try:
         response = client.models.generate_content(model=model, contents=prompt)
