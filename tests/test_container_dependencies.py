@@ -21,7 +21,7 @@ class ContainerDependencyTests(unittest.TestCase):
             "Test instructions", build_registry(Mock()).declarations(), types
         )
         self.assertEqual(config.system_instruction, "Test instructions")
-        self.assertEqual(len(config.tools[0].function_declarations), 9)
+        self.assertEqual(len(config.tools[0].function_declarations), 12)
 
     def test_qt_window_and_bridge_import_without_application_start(self):
         """Verify the separated Qt modules while keeping GUI startup explicit."""
@@ -33,6 +33,17 @@ class ContainerDependencyTests(unittest.TestCase):
         self.assertTrue(INDEX_FILE.exists())
         self.assertTrue(callable(MisaBridge))
         self.assertTrue(callable(MisaUI))
+        self.assertTrue(hasattr(MisaBridge, "requestTasks"))
+        self.assertTrue(hasattr(MisaBridge, "calendarAuthUrl"))
+        self.assertTrue(hasattr(MisaBridge, "copyText"))
+        markup = INDEX_FILE.read_text(encoding="utf-8")
+        script = INDEX_FILE.with_name("app.js").read_text(encoding="utf-8")
+        styles = INDEX_FILE.with_name("style.css").read_text(encoding="utf-8")
+        self.assertIn('id="tasks-panel"', markup)
+        self.assertIn('id="calendar-copy-link"', markup)
+        self.assertIn("misaBridge.tasksUpdated.connect", script)
+        self.assertIn("misaBridge.calendarAuthUrl.connect", script)
+        self.assertIn("@media (max-width: 520px)", styles)
 
 
 if __name__ == "__main__":

@@ -181,6 +181,7 @@ clearButton.addEventListener("click", () => {
     messageInput.focus();
 });
 
+
 window.addEventListener("resize", resizeCanvas);
 
 resizeCanvas();

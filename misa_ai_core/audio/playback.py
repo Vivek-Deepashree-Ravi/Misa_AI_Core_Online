@@ -40,8 +40,12 @@ class AudioPlayback:
             stream.start()
             print("[Audio] Playback started", flush=True)
             while True:
-                chunk = await queue.get()
-                if state.muted:
+                item = await queue.get()
+                chunk, allow_muted = item if (
+                    isinstance(item, tuple) and len(item) == 2
+                    and isinstance(item[1], bool)
+                ) else (item, False)
+                if state.muted and not allow_muted:
                     continue
                 set_speaking(True)
                 while True:
@@ -54,10 +58,14 @@ class AudioPlayback:
                         await write
                         raise
                     try:
-                        chunk = await asyncio.wait_for(queue.get(), timeout=0.18)
+                        item = await asyncio.wait_for(queue.get(), timeout=0.18)
                     except asyncio.TimeoutError:
                         break
-                    if state.muted:
+                    chunk, allow_muted = item if (
+                        isinstance(item, tuple) and len(item) == 2
+                        and isinstance(item[1], bool)
+                    ) else (item, False)
+                    if state.muted and not allow_muted:
                         break
                 set_speaking(False)
         finally:

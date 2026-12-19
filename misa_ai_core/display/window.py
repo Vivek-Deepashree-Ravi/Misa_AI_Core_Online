@@ -28,6 +28,7 @@ from ..application.events import (
     MutedChanged,
     ShutdownRequested,
     StateChanged,
+    TasksUpdated,
     TextCommand,
     ToggleMute,
 )
@@ -260,6 +261,8 @@ class MisaUI:
         self._window = MainWindow(state)
         self._window.bridge.on_text_command = self._send_text
         self._window.bridge.on_toggle_mute = self._toggle_mute
+        self._window.bridge.on_task_command = self._task_command
+        self._window.bridge.on_calendar_connect = self._connect_calendar
         self._window.bridge.shutdownRequested.connect(self._window.close)
         self._window.showFullScreen()
 
@@ -273,6 +276,26 @@ class MisaUI:
         if self.on_command:
             self.on_command(ToggleMute())
 
+    def _task_command(self, action: str, payload: dict) -> None:
+        from ..application.events import TaskCommand
+
+        if self.on_command:
+            self.on_command(TaskCommand(action, payload))
+
+    def _connect_calendar(self) -> None:
+        from ..tools.google_calendar import start_oauth
+
+        try:
+            auth = start_oauth()
+            if auth.get("url"):
+                self._window.bridge.calendarAuthUrl.emit(auth["url"])
+                message = "Copy the Google authorization link from the Tasks panel and open it in your browser."
+            else:
+                message = auth.get("message", "Google Calendar is connected.")
+            self._window.bridge.messageAdded.emit("misa", message)
+        except Exception as exc:
+            self._window.bridge.messageAdded.emit("misa", str(exc))
+
     def publish(self, event) -> None:
         """Emit queued Qt signals while application state remains backend-owned."""
         bridge = self._window.bridge
@@ -282,6 +305,11 @@ class MisaUI:
             bridge.mutedChanged.emit(event.muted)
         elif isinstance(event, MessageAdded):
             bridge.messageAdded.emit(event.role, event.text)
+        elif isinstance(event, TasksUpdated):
+            if event.data.get("action") == "calendar_status":
+                bridge.calendarStatus.emit(event.data.get("result", {}))
+            else:
+                bridge.tasksUpdated.emit(event.data)
         elif isinstance(event, ShutdownRequested):
             bridge.shutdownRequested.emit()
 

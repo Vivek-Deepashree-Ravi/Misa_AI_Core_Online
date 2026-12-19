@@ -77,6 +77,9 @@ def get_config() -> dict:
         "MISA_OUTPUT_DEVICE",
         "MISA_INPUT_DEVICE_RATE",
         "MISA_OUTPUT_DEVICE_RATE",
+        "GOOGLE_OAUTH_CLIENT_ID",
+        "GOOGLE_OAUTH_CLIENT_SECRET",
+        "GOOGLE_OAUTH_REDIRECT_URI",
     }:
         if os.getenv(env_key):
             config[env_key] = os.environ[env_key].strip()

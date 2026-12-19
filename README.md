@@ -11,8 +11,8 @@ window on your laptop. Voice and AI requests use online providers; Docker packag
 the application and its dependencies.
 
 > Development status: the backend has been reorganized into application, audio,
-> provider, tool, storage, configuration, and display modules. The refactor passed
-> 36 automated tests in the existing Python 3.11 Docker image. Live voice and
+> provider, tool, storage, configuration, and display modules. The current code
+> passes 57 automated tests in the Python 3.11 Docker image. Live voice and
 > desktop rendering still require verification on the target laptop.
 
 ## Contents
@@ -44,6 +44,9 @@ the application and its dependencies.
 - **Sourced public-information lookup** using Gemini Google Search grounding,
   with DDGS fallback when grounding is unavailable or lacks usable sources.
 - **Personal memory** saved locally and included in new conversation sessions.
+- **Task and project dashboard** for priorities, deadlines, milestones, progress, and owner-approved project plans.
+- **Google Calendar tools** for authorized event reads, availability checks, and routine scheduling with conflict checks.
+- **Persistent personal reminders and recurring schedules** with configurable advance notices, clear pending Calendar status, and no unsupported phone-alarm claims.
 - **Optional integrations** for Zernio analytics, read-only Angel One market data,
   and Home Assistant lights and switches.
 - **Laptop audio controls** for the default PulseAudio/PipeWire output.
@@ -209,7 +212,7 @@ Misa_AI_Core/
     │   ├── session.py              # Connect, reconnect, and clean up sessions
     │   ├── state.py                # Shared state, clock, listening persistence
     │   ├── events.py               # Commands and presentation events
-    │   └── briefing.py             # Startup weather and news
+    │   └── briefing.py             # Personal welcome and optional weather
     ├── audio/
     │   ├── capture.py
     │   ├── playback.py
@@ -227,7 +230,11 @@ Misa_AI_Core/
     │   ├── market.py
     │   ├── social.py
     │   ├── home.py
-    │   └── device.py
+    │   ├── device.py
+    │   └── google_calendar.py
+    ├── tasks/
+    │   ├── repository.py
+    │   └── service.py
     ├── memory/
     │   ├── repository.py
     │   └── extraction.py
@@ -270,6 +277,9 @@ then supported nonempty process-environment overrides. Docker Compose supplies
 | `ZERNIO_API_KEY` | Instagram/TikTok analytics | Optional |
 | `HOME_ASSISTANT_URL` | Home Assistant base URL | Optional |
 | `HOME_ASSISTANT_TOKEN` | Home Assistant access token | Optional |
+| `GOOGLE_OAUTH_CLIENT_ID` | Google Calendar desktop OAuth client ID | Optional |
+| `GOOGLE_OAUTH_CLIENT_SECRET` | Desktop OAuth client secret, when supplied by Google | Optional |
+| `GOOGLE_OAUTH_REDIRECT_URI` | Local OAuth callback URI | `http://127.0.0.1:8765/oauth2callback` |
 | `ANGEL_API_KEY` | Angel One SmartAPI key | Optional |
 | `ANGEL_CLIENT_CODE` | Broker account identifier | Required for Angel integration |
 | `ANGEL_CLIENT_PUBLIC_IP` | Public IP sent with broker requests | Required for Angel integration |
@@ -299,6 +309,8 @@ container after environment changes.
 | `device_controls` | Listening mode, speaker mute, and default output volume | Application state + `pactl` |
 | `home_control` | Light/switch status and supported actions | Home Assistant |
 | `save_memory` | Durable personal facts and preferences | Local JSON repository |
+| `task_planning` | Owner-approved project plans, task tracking, and progress | Local task JSON + Google Calendar |
+| `calendar_management` | Calendar events, availability, scheduling, and reminders | Google Calendar API via local OAuth |
 | `shutdown_misa` | Close the assistant | Application shutdown command |
 
 Tool declarations and handlers are registered together in
@@ -319,10 +331,10 @@ Location is estimated through public-IP geolocation. Open-Meteo supplies current
 conditions, hourly forecasts, and seven daily summaries; the HUD displays three
 daily cards. A standalone `get_weather_forecast` model tool is not registered.
 
-The startup briefing gathers local weather and selected USA/India headlines. It
-is skipped if the user starts a conversation or mutes the assistant while lookups
-are running. Weather notifications are forecast-derived heads-ups, not official
-emergency alerts.
+The startup welcome can include a brief local weather note. It is skipped if
+Sonu starts a conversation or mutes the assistant while the lookup is running.
+Weather notifications are forecast-derived heads-ups, not official emergency
+alerts.
 
 ### Angel One
 
@@ -384,6 +396,14 @@ index or vector database is configured.
 
 Bind-mounted data survives image rebuilds and container removal. Stop Misa before
 copying these directories for a consistent backup.
+
+Tasks and projects are stored in `memory/tasks.json`. Google OAuth refresh tokens
+are stored in `config/google_calendar_token.json` with owner-only file permissions.
+Create a Google OAuth **Desktop app** client, enable Google Calendar API, and set
+the client ID and optional secret in `.env`. Then select **Tasks → Connect Google
+Calendar**. Calendar reads, availability checks, and writes require OAuth consent.
+Project plans remain drafts until you approve them. The dashboard shows a
+copyable authorization URL; open it in your host browser to complete OAuth.
 
 ## Docker operations
 

@@ -32,7 +32,14 @@ misa_ai_core/
 │   ├── market.py
 │   ├── social.py
 │   ├── home.py
-│   └── device.py
+│   ├── device.py
+│   └── google_calendar.py
+├── tasks/
+│   ├── repository.py
+│   └── service.py
+├── scheduling/
+│   ├── repository.py
+│   └── service.py
 ├── memory/
 │   ├── repository.py
 │   └── extraction.py
@@ -58,7 +65,7 @@ Every package also has an `__init__.py`.
 | `application/session.py` | Connect, reconnect, discard closed connections, and cancel session work |
 | `application/state.py` | Authoritative activity state, synchronized location, fresh clock context, and listening-state persistence |
 | `application/events.py` | Plain command/event values and the presentation protocol |
-| `application/briefing.py` | One-time startup weather and sourced news |
+| `application/briefing.py` | One-time personal welcome and optional local weather |
 | `audio/` | Hardware capture/playback and stateful PCM resampling; no provider SDK or Qt imports |
 | `providers/contracts.py` | Separate live-voice and text-generation interfaces plus normalized incoming events |
 | `providers/gemini_live.py` | Gemini SDK configuration and audio/text/tool message translation |
@@ -68,6 +75,11 @@ Every package also has an `__init__.py`.
 | `tools/executor.py` | Argument validation, response-suppression policy, concurrency limits, deadlines, and structured results |
 | `tools/weather.py`, `web_search.py`, `market.py`, `social.py`, `home.py`, `device.py` | Existing integrations under their new names |
 | `memory/repository.py` | Existing bounded JSON memory and prompt formatting |
+| `tasks/repository.py` | Atomic JSON storage for tasks, projects, milestones, and draft plans |
+| `tasks/service.py` | Recheck Google Calendar availability and activate approved time blocks |
+| `scheduling/repository.py` | Atomic persistent storage for personal reminders and recurring schedules |
+| `scheduling/service.py` | In-app reminder delivery and optional Calendar activation with explicit status |
+| `tools/google_calendar.py` | PKCE desktop OAuth, private refresh-token storage, and Calendar API client |
 | `memory/extraction.py` | Optional AI extraction, separate from storage; automatic extraction remains disabled |
 | `config/` | Configuration and credential operations rooted at the project directory |
 | `display/window.py`, `bridge.py` | Render Qt/WebEngine UI and translate commands/events across threads |
@@ -96,7 +108,10 @@ The root-level directories remain distinct from Python packages:
 | Host directory | Container directory | Purpose |
 | --- | --- | --- |
 | `memory/` | `/app/memory` | Existing personal memory |
+| `memory/tasks.json` | `/app/memory/tasks.json` | Projects, tasks, milestones, and pending plans |
+| `memory/schedules.json` | `/app/memory/schedules.json` | Personal reminders, recurring schedules, and notification state |
 | `config/` | `/app/config` | Existing local integration configuration |
+| `config/google_calendar_token.json` | `/app/config/google_calendar_token.json` | Owner-only Google OAuth tokens |
 | `runtime/` | `/app/runtime` | Listening state, process ID, and broker session |
 
 Moving `settings.py` into `misa_ai_core/config/` does not move `.env` or these data

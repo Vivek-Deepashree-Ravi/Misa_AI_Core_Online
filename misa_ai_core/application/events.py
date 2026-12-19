@@ -17,11 +17,19 @@ class ToggleMute:
 
 
 @dataclass(frozen=True)
+class TaskCommand:
+    """Apply a dashboard task action on the application event loop."""
+
+    action: str
+    payload: dict
+
+
+@dataclass(frozen=True)
 class StopCommand:
     """Request application shutdown."""
 
 
-Command = TextCommand | ToggleMute | StopCommand
+Command = TextCommand | ToggleMute | TaskCommand | StopCommand
 
 
 @dataclass(frozen=True)
@@ -51,7 +59,14 @@ class ShutdownRequested:
     """Ask the presentation layer to close on its owning thread."""
 
 
-Event = StateChanged | MutedChanged | MessageAdded | ShutdownRequested
+@dataclass(frozen=True)
+class TasksUpdated:
+    """Publish a task snapshot or action result to the dashboard."""
+
+    data: dict
+
+
+Event = StateChanged | MutedChanged | MessageAdded | ShutdownRequested | TasksUpdated
 
 
 class Presentation(Protocol):

@@ -224,6 +224,96 @@ TOOL_SCHEMAS = [
             "required": ["category", "key", "value"],
         },
     },
+    {
+        "name": "task_planning",
+        "description": (
+            "Manage Misa's local tasks, projects, project plans, and progress reports. "
+            "For a substantial objective, first call calendar_management action=events for "
+            "the objective's full date range. Use the real open times to propose calendar "
+            "slots for every task, then draft milestones, priorities, estimates, dependencies, "
+            "due dates, and timezone-aware scheduled_start/scheduled_end values. Drafts require "
+            "explicit owner approval before activation. Use list/report/update/complete/delete "
+            "for task tracking."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "enum": ["draft", "approve", "discard", "create", "list", "report", "update", "complete", "delete"]},
+                "objective": {"type": "STRING"}, "project": {"type": "STRING"},
+                "plan_id": {"type": "STRING"}, "task_id": {"type": "STRING"},
+                "confirmed": {"type": "BOOLEAN"},
+                "title": {"type": "STRING"}, "description": {"type": "STRING"},
+                "priority": {"type": "STRING", "enum": ["low", "medium", "high", "urgent"]},
+                "status": {"type": "STRING", "enum": ["todo", "in_progress", "done", "cancelled"]},
+                "due_date": {"type": "STRING"}, "estimate_minutes": {"type": "INTEGER"},
+                "scheduled_start": {"type": "STRING"}, "scheduled_end": {"type": "STRING"},
+                "dependencies": {"type": "ARRAY", "items": {"type": "STRING"}},
+                "tasks": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
+                    "title": {"type": "STRING"}, "description": {"type": "STRING"},
+                    "priority": {"type": "STRING"}, "estimate_minutes": {"type": "INTEGER"},
+                    "due_date": {"type": "STRING"}, "dependencies": {"type": "ARRAY", "items": {"type": "STRING"}},
+                    "scheduled_start": {"type": "STRING"}, "scheduled_end": {"type": "STRING"},
+                    "milestone": {"type": "STRING"}}, "required": ["title", "scheduled_start", "scheduled_end"]}},
+            }, "required": ["action"],
+        },
+    },
+    {
+        "name": "calendar_management",
+        "description": (
+            "Read and manage the owner's Google Calendar. Actions: status, start_auth, events, "
+            "availability, create_event, update_event, delete_event. Always check availability "
+            "before creating or moving events. Creating routine events is allowed when explicitly "
+            "requested. Ask for owner confirmation before changing or deleting an important event. "
+            "Never claim success unless the API confirms it."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "enum": ["status", "events", "availability", "create_event", "update_event", "delete_event"]},
+                "event_id": {"type": "STRING"}, "summary": {"type": "STRING"},
+                "description": {"type": "STRING"}, "start": {"type": "STRING"}, "end": {"type": "STRING"},
+                "confirmed": {"type": "BOOLEAN"}, "important": {"type": "BOOLEAN"},
+                "timezone": {"type": "STRING"},
+                "reminder_minutes": {"type": "INTEGER"},
+            }, "required": ["action"],
+        },
+    },
+    {
+        "name": "schedule_management",
+        "description": (
+            "Manage three separate things: Google Calendar events, persistent in-app "
+            "personal reminders/recurring schedules, and device alarms. Never describe a "
+            "local reminder or calendar event as a phone/device alarm. Create recurring "
+            "routines from explicit context; ask only for essential missing date/recurrence "
+            "details. When the user asks to be reminded and the reminder title and due "
+            "date/time are clear, immediately call create_reminder to save it persistently; "
+            "do not merely promise to remember or ask for confirmation. Resolve relative "
+            "dates using fresh current context and the user's timezone. Ask only for the "
+            "missing essential title or due date/time. Confirm the saved reminder and its "
+            "due time after the tool succeeds. One-time reminders notify at their due time "
+            "by default; set advance_minutes only when the user asks for an early notice. "
+            "If Calendar is disconnected, save requested calendar schedules as "
+            "pending_calendar and report they are pending, not active. Local reminders are "
+            "persistent and appear in Misa while the app runs; missed due reminders are "
+            "surfaced on the next launch."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "enum": ["create_reminder", "create_schedule", "list", "activate_local", "sync_calendar", "complete", "cancel", "device_alarm"]},
+                "title": {"type": "STRING"}, "due_at": {"type": "STRING"},
+                "time": {"type": "STRING"}, "start_date": {"type": "STRING"},
+                "recurrence": {"type": "STRING", "enum": ["once", "daily", "weekdays", "weekly"]},
+                "days": {"type": "ARRAY", "items": {"type": "STRING"}},
+                "timezone": {"type": "STRING"},
+                "advance_minutes": {"type": "INTEGER"},
+                "destination": {"type": "STRING", "enum": ["calendar", "local"]},
+                "duration_minutes": {"type": "INTEGER"},
+                "schedule_id": {"type": "STRING"}, "reminder_id": {"type": "STRING"},
+                "item_id": {"type": "STRING"},
+            }, "required": ["action"],
+        },
+    },
 ]
 
 
@@ -272,6 +362,8 @@ def build_registry(assistant) -> ToolRegistry:
     )
     from ..memory.repository import remember
     from .device import device_controls
+    from . import google_calendar
+    from ..tasks import repository as task_repository
     from .home import home_control
     from .market import angel_market
     from .social import zernio_social
@@ -321,6 +413,137 @@ def build_registry(assistant) -> ToolRegistry:
         await asyncio.to_thread(remember, args["key"], args["value"], args["category"])
         return {"ok": True, "silent": True}
 
+    async def tasks(args):
+        """Create owner-reviewable plans and perform explicit task changes."""
+        action = args["action"]
+        if action == "draft":
+            if not await asyncio.to_thread(google_calendar.is_connected):
+                return {"ok": False, "error": "Connect Google Calendar before drafting a scheduled project plan. No plan was saved."}
+            # A live read is required at planning time; never plan against invented availability.
+            events = await asyncio.to_thread(google_calendar.list_events)
+            plan = await asyncio.to_thread(task_repository.draft_plan,
+                args["objective"], args["tasks"], args.get("project", ""))
+            return {"plan": plan, "calendar_checked": True, "calendar_events": events.get("items", [])}
+        if action == "approve":
+            from ..tasks.service import activate_plan
+
+            return await asyncio.to_thread(activate_plan, args["plan_id"])
+        if action == "discard":
+            return await asyncio.to_thread(task_repository.delete_plan, args["plan_id"])
+        if action == "list":
+            return await asyncio.to_thread(task_repository.snapshot)
+        if action == "report":
+            return await asyncio.to_thread(task_repository.report)
+        if action == "create":
+            values = {key: args[key] for key in ("title", "description", "project", "priority", "due_date", "estimate_minutes", "dependencies") if key in args}
+            return await asyncio.to_thread(task_repository.create_task, **values)
+        task_id = args["task_id"]
+        if action == "complete":
+            return await asyncio.to_thread(task_repository.update_task, task_id, status="done")
+        if action == "delete":
+            if not args.get("confirmed"):
+                return {"ok": False, "error": "Ask the owner to confirm deleting this task before proceeding."}
+            return await asyncio.to_thread(task_repository.delete_task, task_id)
+        changes = {key: args[key] for key in ("title", "description", "priority", "status", "due_date", "estimate_minutes", "dependencies", "scheduled_start", "scheduled_end") if key in args}
+        from ..tasks.service import update_task
+
+        return await asyncio.to_thread(update_task, task_id, changes)
+
+    async def calendar(args):
+        """Access Google Calendar only through OAuth-authorized API requests."""
+        from datetime import datetime
+
+        action = args["action"]
+        if action == "status":
+            return await asyncio.to_thread(google_calendar.auth_status)
+        if action == "events":
+            start = parse_time(args["start"]) if args.get("start") else None
+            end = parse_time(args["end"]) if args.get("end") else None
+            return await asyncio.to_thread(google_calendar.list_events, start, end)
+        def parse_time(value):
+            from datetime import datetime
+            parsed = datetime.fromisoformat(value)
+            if parsed.tzinfo is None:
+                from zoneinfo import ZoneInfo
+                from ..config.settings import get_secret
+                parsed = parsed.replace(tzinfo=ZoneInfo(args.get("timezone", get_secret("MISA_TIMEZONE", "Asia/Kolkata"))))
+            return parsed
+        if action == "availability":
+            return await asyncio.to_thread(google_calendar.check_availability, parse_time(args["start"]), parse_time(args["end"]))
+        if action == "create_event":
+            start, end = parse_time(args["start"]), parse_time(args["end"])
+            availability = await asyncio.to_thread(google_calendar.check_availability, start, end)
+            if not availability["available"]:
+                return {"ok": False, "error": "That time conflicts with an existing event.", "conflicts": availability["busy"]}
+            return await asyncio.to_thread(google_calendar.create_event, args["summary"], start, end, args.get("description", ""), reminder_minutes=args.get("reminder_minutes"))
+        if args.get("important", True) and not args.get("confirmed"):
+            return {"ok": False, "error": "Ask the owner to confirm this calendar change before proceeding."}
+        if action == "delete_event":
+            return await asyncio.to_thread(google_calendar.delete_event, args["event_id"])
+        changes = {
+            key: args[key] for key in ("summary", "description") if key in args
+        }
+        if args.get("start"):
+            changes["start"] = {"dateTime": parse_time(args["start"]).isoformat()}
+        if args.get("end"):
+            changes["end"] = {"dateTime": parse_time(args["end"]).isoformat()}
+        if changes.get("start") or changes.get("end"):
+            event = await asyncio.to_thread(google_calendar.get_event, args["event_id"])
+            if ("dateTime" not in event.get("start", {}) or "dateTime" not in event.get("end", {})) and not (args.get("start") and args.get("end")):
+                return {"ok": False, "error": "Rescheduling an all-day event requires both a start and end time."}
+            changes.setdefault("start", event.get("start"))
+            changes.setdefault("end", event.get("end"))
+            original_start = event.get("start", {}).get("dateTime")
+            original_end = event.get("end", {}).get("dateTime")
+            def boundary(value):
+                if value.get("dateTime"):
+                    return parse_time(value["dateTime"])
+                from datetime import datetime, time
+                from zoneinfo import ZoneInfo
+                zone = ZoneInfo(args.get("timezone", "Asia/Kolkata"))
+                return datetime.combine(datetime.fromisoformat(value["date"]).date(), time.min, zone)
+            availability = await asyncio.to_thread(
+                google_calendar.check_availability,
+                boundary(changes["start"]), boundary(changes["end"]))
+            if event.get("start") and event.get("end"):
+                old_start = boundary(event["start"])
+                old_end = boundary(event["end"])
+                availability["busy"] = [item for item in availability["busy"] if not (
+                    datetime.fromisoformat(item["start"]) == old_start
+                    and datetime.fromisoformat(item["end"]) == old_end)]
+                availability["available"] = not availability["busy"]
+            if not availability["available"]:
+                return {"ok": False, "error": "That time conflicts with another calendar event.", "conflicts": availability["busy"]}
+        return await asyncio.to_thread(google_calendar.update_event, args["event_id"], changes)
+
+    async def schedules(args):
+        """Keep reminder, calendar schedule, and device alarm outcomes distinct."""
+        from ..scheduling import service as scheduling
+
+        action = args["action"]
+        if action == "device_alarm":
+            return {"ok": False, "status": "unsupported",
+                    "error": "No supported device alarm integration is connected. No phone or device alarm was created."}
+        if action == "create_reminder":
+            return await asyncio.to_thread(scheduling.repository.create_reminder, args["title"],
+                args["due_at"], args.get("advance_minutes", 0), args.get("timezone"))
+        if action == "create_schedule":
+            return await asyncio.to_thread(scheduling.create_schedule,
+                args["title"], args["time"], args.get("recurrence", "once"),
+                args.get("start_date"), args.get("days"), args.get("timezone"),
+                args.get("advance_minutes", 15), args.get("destination", "local"),
+                args.get("duration_minutes"))
+        if action == "list":
+            return await asyncio.to_thread(scheduling.repository.snapshot)
+        if action == "activate_local":
+            return await asyncio.to_thread(scheduling.activate_local, args["schedule_id"])
+        if action == "sync_calendar":
+            return await asyncio.to_thread(scheduling.sync_calendar, args["schedule_id"],
+                                           args.get("duration_minutes"))
+        if action == "complete":
+            return await asyncio.to_thread(scheduling.complete_reminder, args["reminder_id"])
+        return await asyncio.to_thread(scheduling.cancel, args["item_id"])
+
     async def shutdown(args):
         """Request cooperative shutdown through the application command boundary."""
         assistant.request_stop()
@@ -335,6 +558,9 @@ def build_registry(assistant) -> ToolRegistry:
         "device_controls": device,
         "home_control": home,
         "save_memory": save,
+        "task_planning": tasks,
+        "calendar_management": calendar,
+        "schedule_management": schedules,
         "shutdown_misa": shutdown,
     }
     registry = ToolRegistry()
@@ -344,7 +570,7 @@ def build_registry(assistant) -> ToolRegistry:
                 schema,
                 handlers[schema["name"]],
                 timeout=180
-                if schema["name"] == "angel_market"
+                if schema["name"] in {"angel_market", "task_planning", "calendar_management", "schedule_management"}
                 else 90
                 if schema["name"] == "social_insights"
                 else 45,

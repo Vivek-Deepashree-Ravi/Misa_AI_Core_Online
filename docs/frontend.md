@@ -2,9 +2,9 @@
 
 | File | Responsibility |
 | --- | --- |
-| `misa_ai_core/display/web/index.html` | Interface markup and script loading |
-| `misa_ai_core/display/web/app.js` | Conversation controls, Qt bridge signals, and canvas orb animation |
-| `misa_ai_core/display/web/style.css` | Fullscreen foundation, orb, chat, controls, and responsive styles |
+| `misa_ai_core/display/web/index.html` | Interface markup, task and schedule dashboard, and script loading |
+| `misa_ai_core/display/web/app.js` | Conversation controls, task and schedule actions, Qt bridge signals, and orb animation |
+| `misa_ai_core/display/web/style.css` | Fullscreen foundation, orb, chat, controls, dashboards, and responsive styles |
 | `misa_ai_core/display/web/hud.js` | Clock/weather DOM, forecast icons, and measured orb placement |
 | `misa_ai_core/display/web/hud.css` | Clock/weather appearance and HUD-specific orb layout overrides |
 

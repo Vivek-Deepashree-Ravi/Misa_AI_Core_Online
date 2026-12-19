@@ -58,7 +58,7 @@ class ArchitectureTests(unittest.TestCase):
     def test_registry_has_handlers_for_every_exposed_schema(self):
         """Keep model declarations and actual dispatch in one registry."""
         registry = build_registry(Mock())
-        self.assertEqual(len(registry.declarations()), 9)
+        self.assertEqual(len(registry.declarations()), 12)
         for declaration in registry.declarations():
             self.assertTrue(callable(registry.get(declaration["name"]).handler))
         self.assertIn("device_controls", {d["name"] for d in registry.declarations()})
