@@ -14,6 +14,8 @@ config/*.local.json
 
 memory/*.json
 runtime/*.json
+runtime/*.jsonl
+runtime/*.sqlite3
 runtime/.angel-*
 
 __pycache__/

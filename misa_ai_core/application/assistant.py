@@ -146,6 +146,30 @@ class Assistant:
                     "snapshot": repository.snapshot(),
                 }))
                 return
+            if command.action == "agent_history":
+                from ..agents.history import list_runs
+
+                self.presentation.publish(TasksUpdated({
+                    "ok": True, "action": "agent_history",
+                    "items": await asyncio.to_thread(list_runs, 30),
+                }))
+                return
+            if command.action == "gmail_status":
+                from ..agents.gmail import auth_status
+
+                self.presentation.publish(TasksUpdated({
+                    "ok": True, "action": "gmail_status",
+                    "result": await asyncio.to_thread(auth_status),
+                }))
+                return
+            if command.action == "desktop_preview":
+                from ..tools.desktop import screen_preview
+
+                self.presentation.publish(TasksUpdated({
+                    "ok": True, "action": "desktop_preview",
+                    "result": await asyncio.to_thread(screen_preview),
+                }))
+                return
             if command.action == "list":
                 result = repository.snapshot()
                 schedule_data = schedule_repository.snapshot()

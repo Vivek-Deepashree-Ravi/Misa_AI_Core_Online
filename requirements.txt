@@ -7,3 +7,8 @@ requests
 ddgs
 psutil
 Pillow
+pytesseract
+openpyxl
+python-docx
+PyMuPDF
+playwright

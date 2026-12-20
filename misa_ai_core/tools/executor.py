@@ -77,6 +77,9 @@ class ToolExecutor:
 
     async def execute(self, name: str, args: dict) -> ToolResult:
         """Validate, authorize, and await a handler within its declared deadline."""
+        task_id = None
+        status = "failed"
+        summary = "Tool action failed."
         try:
             tool = self.registry.get(name)
             validate_arguments(args, tool.declaration.get("parameters", {}))
@@ -90,6 +93,15 @@ class ToolExecutor:
                     False,
                     error="Assistant listening is muted. Say 'Misa' to wake me up.",
                 )
+            from ..agents.history import start
+
+            agent = {
+                "desktop_control": "computer", "file_agent": "files",
+                "gmail_agent": "email", "whatsapp_agent": "whatsapp",
+                "calendar_management": "calendar", "task_planning": "calendar",
+                "schedule_management": "calendar", "save_memory": "memory",
+            }.get(name, "assistant")
+            task_id = start(agent, name)
 
             async def invoke():
                 """Include concurrency waiting in the tool's total deadline."""
@@ -108,25 +120,56 @@ class ToolExecutor:
                 except ValueError:
                     pass
             if isinstance(result, dict) and result.get("ok") is False:
+                status = result.get("status", "failed")
+                summary = "Action requires approval." if status == "waiting_approval" else "Tool action failed."
                 return ToolResult(
                     False,
                     data=result,
                     error=result.get("error", "Tool returned no verified result."),
                 )
+            status = "completed"
+            summary = "Tool action completed."
             return ToolResult(
                 True,
                 data=result,
                 silent=isinstance(result, dict) and bool(result.get("silent")),
             )
+        except asyncio.CancelledError:
+            status = "cancelled"
+            summary = "Tool action was cancelled."
+            raise
         except ValueError as exc:
+            summary = "Tool arguments or operation were invalid."
             return ToolResult(False, error=str(exc))
         except asyncio.TimeoutError:
+            summary = "Tool action timed out; completion is unverified."
             return ToolResult(
                 False, error=f"Tool '{name}' timed out; completion is unverified."
             )
         except Exception as exc:
             # Provider errors may contain credentials; log only their class.
+            if name == "desktop_control":
+                # Desktop helpers sanitize command failures and never echo typed text.
+                log.warning("Tool %s failed: %s", name, str(exc))
+                summary = "Desktop action failed."
+                return ToolResult(False, error=str(exc))
+            if name == "whatsapp_agent" and type(exc).__name__ == "WhatsAppError":
+                # WhatsAppError messages are locally generated, sanitized diagnostics
+                # (missing config, unmapped contact, or Meta's API error message).
+                detail = str(exc)[:400]
+                log.warning("Tool %s failed: %s", name, detail)
+                summary = "WhatsApp action failed: " + detail[:160]
+                return ToolResult(False, error=detail)
             log.warning("Tool %s failed: %s", name, type(exc).__name__)
+            summary = "Tool action failed."
             return ToolResult(
                 False, error=f"Tool '{name}' failed; no verified result is available."
             )
+        finally:
+            if task_id is not None:
+                try:
+                    from ..agents.history import finish
+
+                    finish(task_id, status, summary)
+                except Exception as exc:
+                    log.warning("Task history update failed: %s", type(exc).__name__)

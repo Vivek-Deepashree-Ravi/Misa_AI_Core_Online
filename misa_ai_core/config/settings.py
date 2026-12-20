@@ -80,6 +80,15 @@ def get_config() -> dict:
         "GOOGLE_OAUTH_CLIENT_ID",
         "GOOGLE_OAUTH_CLIENT_SECRET",
         "GOOGLE_OAUTH_REDIRECT_URI",
+        "GOOGLE_GMAIL_REDIRECT_URI",
+        "MISA_FILE_ROOTS",
+        "MISA_BROWSER_CDP_URL",
+        "WHATSAPP_ACCESS_TOKEN",
+        "WHATSAPP_PHONE_NUMBER_ID",
+        "WHATSAPP_APP_SECRET",
+        "WHATSAPP_VERIFY_TOKEN",
+        "WHATSAPP_GRAPH_API_VERSION",
+        "MISA_WHATSAPP_WEBHOOK_PORT",
     }:
         if os.getenv(env_key):
             config[env_key] = os.environ[env_key].strip()

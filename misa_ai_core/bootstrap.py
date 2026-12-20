@@ -39,6 +39,14 @@ def main() -> None:
     )
     ui.on_command = assistant.submit
     ui.on_close(assistant.request_stop)
+    from .agents.whatsapp import start_webhook, stop_webhook
+
+    try:
+        start_webhook()
+    except Exception as exc:
+        logging.getLogger(__name__).warning(
+            "WhatsApp webhook did not start: %s", type(exc).__name__
+        )
 
     def runner():
         """Own the backend event loop and close the interface on an unexpected exit."""
@@ -67,6 +75,7 @@ def main() -> None:
         assistant.request_stop()
         worker.join()
         signal_timer.stop()
+        stop_webhook()
         for number, handler in previous.items():
             signal.signal(number, handler)
         pid_file.unlink(missing_ok=True)

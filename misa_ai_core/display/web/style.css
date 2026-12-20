@@ -435,3 +435,166 @@ select {
     background: rgba(22, 76, 255, 0.25);
     box-shadow: 0 0 12px rgba(22, 76, 255, 0.65);
 }
+/* Small agent and task history workspace. */
+.agent-toggle {
+    margin-left: 16px;
+    padding: 7px 12px;
+    border: 1px solid #273b64;
+    border-radius: 9px;
+    color: #dce8ff;
+    background: #0b1730;
+    cursor: pointer;
+}
+
+.agent-panel[hidden], .gmail-auth-link[hidden] {
+    display: none;
+}
+
+.agent-panel {
+    position: fixed;
+    z-index: 60;
+    top: 58px;
+    right: 18px;
+    width: min(420px, calc(100vw - 36px));
+    max-height: min(72vh, 680px);
+    overflow: auto;
+    padding: 18px;
+    border: 1px solid #263b67;
+    border-radius: 15px;
+    color: #e6edff;
+    background: rgba(5, 11, 25, .97);
+    box-shadow: 0 18px 60px rgba(0, 0, 0, .55);
+    backdrop-filter: blur(14px);
+}
+
+.agent-panel-heading, .agent-panel-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.agent-panel-heading h2 {
+    margin: 0;
+    font-size: 17px;
+}
+
+.agent-panel button {
+    padding: 7px 10px;
+    border: 1px solid #28467f;
+    border-radius: 8px;
+    color: #e5edff;
+    background: #11234a;
+    cursor: pointer;
+}
+
+.agent-close {
+    font-size: 19px;
+}
+
+.agent-status-list {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 7px;
+    margin: 15px 0;
+}
+
+.agent-status-list span {
+    padding: 8px;
+    border: 1px solid #1b2b49;
+    border-radius: 8px;
+    color: #aebfdd;
+    background: #0b1425;
+    font-size: 12px;
+}
+
+.agent-panel-actions {
+    justify-content: flex-start;
+    margin-bottom: 10px;
+}
+
+.gmail-auth-link {
+    display: inline-block;
+    margin: 7px 0;
+    color: #82b5ff;
+    overflow-wrap: anywhere;
+}
+
+.agent-activity {
+    display: grid;
+    gap: 8px;
+    margin: 12px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.agent-activity li {
+    padding: 10px;
+    border: 1px solid #192b4c;
+    border-radius: 9px;
+    background: #091223;
+    font-size: 12px;
+}
+
+.tasks-panel {
+    margin-top: 18px;
+    padding-top: 14px;
+    border-top: 1px solid #1d2d4e;
+}
+
+.tasks-panel h2 {
+    margin: 0;
+    font-size: 16px;
+}
+
+.tasks-panel h3 {
+    margin: 14px 0 6px;
+    color: #8fb7ff;
+    font-size: 12px;
+    text-transform: uppercase;
+}
+
+.task-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 4px 10px;
+    align-items: center;
+    margin-top: 6px;
+    padding: 9px;
+    border: 1px solid #192b4c;
+    border-radius: 8px;
+    background: #091223;
+}
+
+.task-row strong {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-size: 12px;
+}
+
+.task-row small {
+    color: #92a7c8;
+    font-size: 10px;
+}
+
+.task-row button {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+}
+
+.task-empty {
+    color: #94a6c5;
+    font-size: 12px;
+}
+
+.agent-activity strong {
+    display: block;
+    color: #dce8ff;
+    text-transform: capitalize;
+}
+
+.agent-activity small {
+    display: block;
+    margin-top: 4px;
+    color: #93a6c7;
+}

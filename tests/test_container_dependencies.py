@@ -21,7 +21,7 @@ class ContainerDependencyTests(unittest.TestCase):
             "Test instructions", build_registry(Mock()).declarations(), types
         )
         self.assertEqual(config.system_instruction, "Test instructions")
-        self.assertEqual(len(config.tools[0].function_declarations), 12)
+        self.assertEqual(len(config.tools[0].function_declarations), 18)
 
     def test_qt_window_and_bridge_import_without_application_start(self):
         """Verify the separated Qt modules while keeping GUI startup explicit."""

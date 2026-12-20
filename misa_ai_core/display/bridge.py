@@ -17,6 +17,9 @@ class MisaBridge(QObject):
     tasksUpdated = pyqtSignal(dict)
     calendarStatus = pyqtSignal(dict)
     calendarAuthUrl = pyqtSignal(str)
+    agentHistory = pyqtSignal(dict)
+    desktopPreview = pyqtSignal(dict)
+    gmailAuthUrl = pyqtSignal(str)
 
     def __init__(self, parent=None):
         """Initialize bridge callbacks shared with the desktop runtime."""
@@ -25,6 +28,7 @@ class MisaBridge(QObject):
         self.on_toggle_mute = None
         self.on_task_command = None
         self.on_calendar_connect = None
+        self.on_gmail_connect = None
 
     @pyqtSlot(str)
     def sendText(self, text: str):
@@ -70,3 +74,18 @@ class MisaBridge(QObject):
     def requestCalendarStatus(self):
         if self.on_task_command:
             self.on_task_command("calendar_status", {})
+
+    @pyqtSlot()
+    def requestAgentHistory(self):
+        if self.on_task_command:
+            self.on_task_command("agent_history", {})
+
+    @pyqtSlot()
+    def requestDesktopPreview(self):
+        if self.on_task_command:
+            self.on_task_command("desktop_preview", {})
+
+    @pyqtSlot()
+    def connectGmail(self):
+        if self.on_gmail_connect:
+            self.on_gmail_connect()

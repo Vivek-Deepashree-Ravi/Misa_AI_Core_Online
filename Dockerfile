@@ -9,6 +9,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         alsa-utils \
         libasound2-dev \
         libasound2-plugins \
+        libatomic1 \
         libdbus-1-3 \
         libegl1 \
         libfontconfig1 \
@@ -42,6 +43,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libxrandr2 \
         libxtst6 \
         libxkbfile1 \
+        xdotool \
+        tesseract-ocr \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

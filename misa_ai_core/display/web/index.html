@@ -14,7 +14,35 @@
                     <i class="online-dot"></i>
                     <span id="connection-status">Connecting...</span>
                 </span>
+                <button aria-controls="agent-panel" aria-expanded="false" class="agent-toggle" id="agent-toggle" type="button">Agents</button>
             </header>
+            <aside aria-label="Agent activity" class="agent-panel" hidden id="agent-panel">
+                <div class="agent-panel-heading">
+                    <h2>Agent activity</h2>
+                    <button aria-label="Close agent activity" class="agent-close" id="agent-close" type="button">×</button>
+                </div>
+                <div class="agent-status-list" id="agent-status-list">
+                    <span>Computer Use</span><span>Files</span><span>Gmail</span>
+                    <span>WhatsApp</span><span>Calendar</span><span>Memory</span>
+                </div>
+                <div class="agent-panel-actions">
+                    <button id="gmail-connect" type="button">Connect Gmail</button>
+                    <button id="calendar-connect" type="button">Connect Calendar</button>
+                    <button id="agent-refresh" type="button">Refresh</button>
+                </div>
+                <a class="gmail-auth-link" hidden id="gmail-auth-link" rel="noreferrer" target="_blank">Open Gmail authorization</a>
+                <a class="gmail-auth-link" hidden id="calendar-copy-link" rel="noreferrer" target="_blank">Open Calendar authorization</a>
+                <section aria-label="Computer use desktop preview" class="desktop-workspace">
+                    <div class="agent-panel-heading"><h2>Computer Use</h2><button id="desktop-refresh" type="button">Refresh screen</button></div>
+                    <p class="desktop-active" id="desktop-active">Screen preview is local to this computer.</p>
+                    <img alt="Current desktop preview" hidden id="desktop-image">
+                </section>
+                <section aria-label="Tasks and schedules" class="tasks-panel" id="tasks-panel">
+                    <div class="agent-panel-heading"><h2>Tasks and schedules</h2><button id="tasks-refresh" type="button">Refresh</button></div>
+                    <div id="task-list"><p class="task-empty">Loading tasks...</p></div>
+                </section>
+                <ol aria-live="polite" class="agent-activity" id="agent-activity"></ol>
+            </aside>
             <section aria-label="Misa voice visualizer" class="orb-stage">
                 <div class="orb" data-state="idle" id="orb">
                     <span class="orb-ring ring-one"></span>

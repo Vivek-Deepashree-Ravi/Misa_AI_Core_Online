@@ -12,6 +12,11 @@ const assistantStatus = document.getElementById("assistant-status");
 const orb = document.getElementById("orb");
 const canvas = document.getElementById("orb-canvas");
 const context = canvas.getContext("2d");
+const agentPanel = document.getElementById("agent-panel");
+const agentToggle = document.getElementById("agent-toggle");
+const agentActivity = document.getElementById("agent-activity");
+const gmailAuthLink = document.getElementById("gmail-auth-link");
+const calendarAuthLink = document.getElementById("calendar-copy-link");
 
 let misaBridge = null;
 let currentState = "idle";
@@ -91,6 +96,56 @@ function addMessage(sender, text) {
     chat.scrollTop = chat.scrollHeight;
 }
 
+function updateTasks(data) {
+    const root = document.getElementById("task-list");
+    root.replaceChildren();
+    if (!data || data.ok === false) {
+        const error = document.createElement("p");
+        error.className = "task-empty";
+        error.textContent = data?.error || "Task data is unavailable.";
+        root.append(error);
+        return;
+    }
+    const snapshot = data.snapshot || {};
+    const scheduling = data.scheduling || {};
+    const groups = [
+        ["Tasks", snapshot.tasks || []],
+        ["Reminders", scheduling.reminders || []],
+        ["Schedules", scheduling.schedules || []],
+    ];
+    let count = 0;
+    for (const [label, items] of groups) {
+        if (!items.length) continue;
+        const heading = document.createElement("h3");
+        heading.textContent = label;
+        root.append(heading);
+        for (const item of items.slice(0, 20)) {
+            count += 1;
+            const row = document.createElement("article");
+            row.className = "task-row";
+            const title = document.createElement("strong");
+            title.textContent = item.title || item.name || "Untitled";
+            const meta = document.createElement("small");
+            meta.textContent = [item.status, item.due_date || item.due_at || item.time].filter(Boolean).join(" · ");
+            row.append(title, meta);
+            if (label === "Tasks" && item.status !== "done" && item.status !== "cancelled") {
+                const complete = document.createElement("button");
+                complete.textContent = "Complete";
+                complete.addEventListener("click", () => misaBridge?.taskAction(
+                    "complete", JSON.stringify({task_id: item.id})));
+                row.append(complete);
+            }
+            root.append(row);
+        }
+    }
+    if (!count) {
+        const empty = document.createElement("p");
+        empty.className = "task-empty";
+        empty.textContent = "No tasks or schedules saved.";
+        root.append(empty);
+    }
+}
+
 // Enable input controls only when the Qt bridge is ready.
 function updateComposer() {
     const ready = Boolean(misaBridge);
@@ -153,6 +208,54 @@ function connectQtBridge() {
         misaBridge.messageAdded.connect((role, text) => addMessage(role, text));
         misaBridge.stateChanged.connect(applyRuntimeState);
         misaBridge.mutedChanged.connect(applyMutedState);
+        misaBridge.tasksUpdated.connect(updateTasks);
+        misaBridge.desktopPreview.connect(data => {
+            const preview = document.getElementById("desktop-image");
+            const active = document.getElementById("desktop-active");
+            if (data.ok && data.jpeg_base64) {
+                preview.src = `data:image/jpeg;base64,${data.jpeg_base64}`;
+                preview.hidden = false;
+                active.textContent = `${data.active_window || "Unknown window"} · ${(data.display || []).join("×")}`;
+            } else {
+                active.textContent = data.error || "Could not capture the desktop.";
+            }
+        });
+        misaBridge.agentHistory.connect(data => {
+            if (data.action !== "agent_history") return;
+            agentActivity.replaceChildren();
+            const items = Array.isArray(data.items) ? data.items : [];
+            if (!items.length) {
+                const empty = document.createElement("li");
+                empty.textContent = "No agent actions recorded yet.";
+                agentActivity.append(empty);
+            }
+            for (const item of items) {
+                const row = document.createElement("li");
+                const heading = document.createElement("strong");
+                heading.textContent = `${item.agent} · ${item.status}`;
+                const detail = document.createElement("small");
+                detail.textContent = `${item.action} · ${item.started_at}`;
+                row.append(heading, detail);
+                agentActivity.append(row);
+            }
+        });
+        misaBridge.gmailAuthUrl.connect(url => {
+            gmailAuthLink.href = url;
+            gmailAuthLink.hidden = false;
+            misaBridge.copyText(url);
+            gmailAuthLink.textContent = "Gmail authorization link copied · open in browser";
+        });
+        misaBridge.calendarAuthUrl.connect(url => {
+            calendarAuthLink.href = url;
+            calendarAuthLink.hidden = false;
+            misaBridge.copyText(url);
+            calendarAuthLink.textContent = "Calendar authorization link copied · open in browser";
+        });
+        misaBridge.calendarStatus.connect(status => {
+            const connected = Boolean(status.connected);
+            document.getElementById("calendar-connect").textContent = connected ?
+                "Calendar connected" : "Connect Calendar";
+        });
         applyMutedState(false);
         updateComposer();
         messageInput.focus();
@@ -179,6 +282,38 @@ clearButton.addEventListener("click", () => {
     chat.classList.remove("has-messages");
     applyRuntimeState(isMuted ? "muted" : "listening");
     messageInput.focus();
+});
+
+agentToggle.addEventListener("click", () => {
+    const show = agentPanel.hidden;
+    agentPanel.hidden = !show;
+    agentToggle.setAttribute("aria-expanded", String(show));
+    if (show && misaBridge) {
+        misaBridge.requestAgentHistory();
+        misaBridge.requestTasks();
+    }
+});
+document.getElementById("agent-close").addEventListener("click", () => {
+    agentPanel.hidden = true;
+    agentToggle.setAttribute("aria-expanded", "false");
+});
+document.getElementById("agent-refresh").addEventListener("click", () => {
+    if (misaBridge) misaBridge.requestAgentHistory();
+});
+document.getElementById("desktop-refresh").addEventListener("click", () => {
+    if (misaBridge) misaBridge.requestDesktopPreview();
+});
+document.getElementById("tasks-refresh").addEventListener("click", () => {
+    if (misaBridge) misaBridge.requestTasks();
+});
+document.getElementById("gmail-connect").addEventListener("click", () => {
+    if (misaBridge) misaBridge.connectGmail();
+});
+document.getElementById("calendar-connect").addEventListener("click", () => {
+    if (misaBridge) {
+        misaBridge.requestCalendarStatus();
+        misaBridge.connectCalendar();
+    }
 });
 
 

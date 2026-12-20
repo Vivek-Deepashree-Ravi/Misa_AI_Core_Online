@@ -50,6 +50,16 @@ the application and its dependencies.
 - **Optional integrations** for Zernio analytics, read-only Angel One market data,
   and Home Assistant lights and switches.
 - **Laptop audio controls** for the default PulseAudio/PipeWire output.
+- **Voice-driven desktop control** for reading visible screen text with local OCR,
+  then using the mouse, keyboard, and scrolling in the shared Linux X11 desktop.
+- **File Agent** for approved-root file search, PDF/Excel/Word handling, edits,
+  recovery copies, and operation audit metadata.
+- **Gmail Agent** for read/search and explicitly approved sends/replies through
+  Google's Gmail API.
+- **WhatsApp Business Cloud API** for approved outgoing messages and documents,
+  contact mappings, webhook verification, and delivery status metadata.
+- **Optional browser automation** through a Chromium DevTools endpoint configured
+  on loopback, plus an agent activity panel and desktop preview.
 - **Managed session lifecycle** with reconnects, tool deadlines, and cooperative
   shutdown.
 
@@ -98,6 +108,12 @@ availability. Use a Live-compatible model enabled for your account.
 
 Fill in optional credentials only for integrations you use. Remove or empty
 unused placeholder values in the copied example file.
+
+Gmail and WhatsApp setup, OAuth redirect registration, approved file roots, and
+the optional browser endpoint are documented in [docs/backend.md](docs/backend.md).
+For WhatsApp, copy `config/whatsapp_contacts.example.json` to
+`config/whatsapp_contacts.json` and populate it with exact, owner-approved contact
+mappings. The webhook needs an HTTPS reverse proxy to reach the loopback listener.
 
 ### 2. Start from your laptop's desktop session
 
@@ -180,6 +196,15 @@ flowchart TD
   loop. Results from an obsolete connection are discarded after reconnecting.
 - **Shutdown is cooperative.** SIGINT/SIGTERM request cancellation and cleanup;
   Compose provides an init process and a 60-second shutdown grace period.
+- **Desktop control is bounded.** It uses the shared X11 session to inspect
+  visible screen text with local OCR, ask the desktop launcher to open an app by
+  name, and perform mouse, keyboard, and scroll actions. App launching tries the host
+  desktop's Super search and Alt+F2 launchers and checks for a matching window title.
+  It does not identify icons or understand images. Screenshot pixels stay in the
+  container, while OCR text is sent to the configured AI model as tool output.
+  Misa asks before consequential actions such as sending, publishing, deleting,
+  buying, or installing; passwords, payment details, and one-time codes must not
+  be typed.
 
 See [the backend guide](docs/backend.md) for component responsibilities and
 [the frontend guide](docs/frontend.md) for assets and bridge behavior.

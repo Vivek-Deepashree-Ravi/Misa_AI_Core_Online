@@ -58,10 +58,15 @@ class ArchitectureTests(unittest.TestCase):
     def test_registry_has_handlers_for_every_exposed_schema(self):
         """Keep model declarations and actual dispatch in one registry."""
         registry = build_registry(Mock())
-        self.assertEqual(len(registry.declarations()), 12)
+        self.assertEqual(len(registry.declarations()), 18)
         for declaration in registry.declarations():
             self.assertTrue(callable(registry.get(declaration["name"]).handler))
         self.assertIn("device_controls", {d["name"] for d in registry.declarations()})
+        self.assertIn("file_agent", {d["name"] for d in registry.declarations()})
+        self.assertIn("task_history", {d["name"] for d in registry.declarations()})
+        self.assertIn("gmail_agent", {d["name"] for d in registry.declarations()})
+        self.assertIn("whatsapp_agent", {d["name"] for d in registry.declarations()})
+        self.assertIn("browser_agent", {d["name"] for d in registry.declarations()})
 
 
 class ExecutorTests(unittest.IsolatedAsyncioTestCase):
@@ -149,6 +154,19 @@ class ExecutorTests(unittest.IsolatedAsyncioTestCase):
             self.registry("sample", handler), AssistantState()
         ).execute("sample", {})
         self.assertNotIn("private-api-key", str(result.payload()))
+
+    async def test_whatsapp_error_returns_actionable_sanitized_reason(self):
+        class WhatsAppError(RuntimeError):
+            pass
+
+        handler = AsyncMock(side_effect=WhatsAppError(
+            "Set WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID to connect WhatsApp."
+        ))
+        result = await ToolExecutor(
+            self.registry("whatsapp_agent", handler), AssistantState()
+        ).execute("whatsapp_agent", {})
+        self.assertFalse(result.ok)
+        self.assertIn("WHATSAPP_ACCESS_TOKEN", result.error)
 
 
 class ApplicationTests(unittest.IsolatedAsyncioTestCase):

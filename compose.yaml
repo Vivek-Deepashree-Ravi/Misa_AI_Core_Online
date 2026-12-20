@@ -17,6 +17,8 @@ services:
       PULSE_SERVER: unix:/tmp/pulse/native
       QT_X11_NO_MITSHM: "1"
       PYTHONUNBUFFERED: "1"
+      MISA_FILE_ROOTS: /app/workspace:/app/checkout
+      MISA_BROWSER_CDP_URL: ${MISA_BROWSER_CDP_URL:-}
     env_file:
       - .env
     devices:
@@ -27,6 +29,8 @@ services:
       - ./memory:/app/memory
       - ./config:/app/config
       - ./runtime:/app/runtime
+      - ./workspace:/app/workspace
+      - .:/app/checkout
     tmpfs:
       - /tmp/misa-home
     restart: "no"
